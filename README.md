@@ -7,7 +7,16 @@ Every word comes with full diacritics, transliteration, gender/plural or present
 
 ## Use it
 
-Download or clone the repo and open `index.html` in your browser. There is no server, account or build step.
+Open **https://antoinesjc.github.io/arabic/** and install it on your home screen:
+
+- **iPhone / iPad (Safari):** Share button → *Add to Home Screen*.
+- **Android / desktop (Chrome, Edge):** *Install app* in the browser menu, or the button under Settings → Install the app.
+
+The installed app opens full screen, works offline (manifest + service worker), and keeps your progress in sync
+when you sign in under Settings → Account & sync. You can also still open `index.html` directly from a copy of the repo.
+
+Settings (gear icon): diacritics on/off and colour, card direction, new words per day, Levantine pace, bead colour,
+account & sync, backup, and install help.
 
 - **Dashboard**: words learned, cards due today, streak, accuracy, progress per theme, trickiest words, settings and backup.
 - **Study**: spaced-repetition flashcards that mix Arabic → English and English → Arabic.
@@ -35,7 +44,7 @@ Download or clone the repo and open `index.html` in your browser. There is no se
 
 Keyboard: `Space` reveal · `1`–`4` rate · `P` listen · `T` transliteration (Arabic → English cards).
 
-Top bar: **Show diacritics** hides or shows the vowel marks everywhere; the swatches change their colour.
+Settings: **Show diacritics** hides or shows the vowel marks everywhere; the swatches change their colour.
 
 ## Progress
 
@@ -59,6 +68,7 @@ Settings → Time & language → Speech if there is none.
 ## Files
 
 - `index.html`, `styles.css` — page and look
+- `manifest.webmanifest`, `sw.js`, `icons/` — home-screen install and offline support
 - `js/words.js` — the 100 core words, sentences and breakdowns
 - `js/cognates.js` — the “words you already know” module (same format, plus the related EN/FR/ES words)
 - `js/countries.js` — the Arabic-speaking countries theme

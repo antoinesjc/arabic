@@ -384,21 +384,8 @@
   // ─────────────────────────── Header controls ───────────────────────────
   function renderControls() {
     document.documentElement.style.setProperty('--h', (COLORS.find(function (c) { return c.id === state.settings.color; }) || COLORS[0]).hex);
-    $('#toggle-h').checked = state.settings.showH;
-    $('#swatches').innerHTML = COLORS.map(function (c) {
-      return '<button class="swatch" data-color="' + c.id + '" aria-label="' + c.name + '" aria-pressed="' + (c.id === state.settings.color) + '">' +
-        '<span style="background:' + c.hex + '"></span></button>';
-    }).join('');
     $all('[data-ar]').forEach(function (el) { el.innerHTML = ar(el.getAttribute('data-ar')); });
   }
-  $('#toggle-h').addEventListener('change', function (e) {
-    state.settings.showH = e.target.checked; save(); renderControls(); rerender();
-  });
-  $('#swatches').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-color]');
-    if (!b) return;
-    state.settings.color = b.getAttribute('data-color'); save(); renderControls();
-  });
 
   // ─────────────────────────── Shared: word details ───────────────────────────
   function detailsHTML(w) {
@@ -505,39 +492,10 @@
           '<section class="panel grow"><h2>Words by theme</h2>' + themes + '</section>' +
           '<section class="panel side"><h2>Trickiest words</h2>' + trickyHTML + '</section>' +
         '</div>' +
-        '<div class="row">' +
-          '<section class="panel grow"><h2>Settings</h2>' +
-            '<div class="field"><label for="set-dir">Card direction</label><select id="set-dir">' +
-              opt('mixed', 'Mixed (Arabic → English and English → Arabic)', state.settings.direction) +
-              opt('ar', 'Arabic → English only', state.settings.direction) +
-              opt('en', 'English → Arabic only', state.settings.direction) +
-            '</select></div>' +
-            '<div class="field"><label for="set-new">New words per day</label><select id="set-new">' +
-              [1, 2, 3, 5, 10, 15, 20, 30].map(function (n) { return opt(String(n), String(n), String(state.settings.newPerDay)); }).join('') +
-            '</select></div>' +
-          '</section>' +
-          '<section class="panel side"><h2>Your progress</h2>' +
-            '<div id="sync-panel"></div>' +
-            '<p class="muted small" style="margin:16px 0 10px">Backup file</p>' +
-            '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
-              '<button class="btn" id="export">Export backup</button>' +
-              '<button class="btn" id="import">Import</button>' +
-              '<input type="file" id="import-file" accept="application/json,.json" hidden>' +
-            '</div>' +
-          '</section>' +
-        '</div>' +
-        '<section class="panel dashed"><h2 style="margin-bottom:6px">Games &amp; modules</h2>' +
-          '<p class="muted" style="margin:0">Space for what comes next: matching game, typing drill, alphabet trainer…</p></section>' +
       '</div>';
 
     var pv = $('#city-preview');
     if (pv) pv.addEventListener('click', function () { cityPreview = !cityPreview; viewDashboard(); });
-    $('#set-dir').addEventListener('change', function (e) { state.settings.direction = e.target.value; save(); viewDashboard(); });
-    $('#set-new').addEventListener('change', function (e) { state.settings.newPerDay = parseInt(e.target.value, 10); save(); viewDashboard(); });
-    $('#export').addEventListener('click', exportData);
-    $('#import').addEventListener('click', function () { $('#import-file').click(); });
-    $('#import-file').addEventListener('change', importData);
-    renderSyncPanel();
   }
 
   function renderSyncPanel() {
@@ -664,7 +622,7 @@
         var data = JSON.parse(r.result);
         if (!data || typeof data.cards !== 'object') throw new Error('bad');
         if (!confirm('Replace your current progress with this backup?')) return;
-        state = normalise(data); state.savedAt = Date.now(); saveLocal(); renderControls(); viewDashboard();
+        state = normalise(data); state.savedAt = Date.now(); saveLocal(); renderControls(); rerender();
         push(); // the imported backup replaces the online copy too
         toast('Progress imported.');
       } catch (err) { toast('That file is not a valid backup.'); }
@@ -966,6 +924,97 @@
     else if (e.key === 'Enter' && state.misbaha.count >= 10) { e.preventDefault(); mbNext(); }
     else if (e.key === 'p' || e.key === 'P') { var x = MB_BY_AR[state.misbaha.cur]; if (x) speak(x.ar); }
   });
+
+  // ─────────────────────────── Settings & installing the app ───────────────────────────
+  var installPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    installPrompt = e;
+    if (route === 'settings') viewSettings();
+  });
+  window.addEventListener('appinstalled', function () { installPrompt = null; toast('Installed — open Arabic from your home screen.'); });
+  function isStandalone() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function isIOS() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+
+  function installHTML() {
+    if (isStandalone()) return '<p style="margin:0">You’re using the installed app. ✓</p>';
+    var onWeb = /^https?:/.test(location.protocol);
+    if (!onWeb) return '<p class="muted" style="margin:0">To install, open the app from its web address: <strong>antoinesjc.github.io/arabic</strong>.</p>';
+    if (installPrompt) return '<p class="muted" style="margin:0 0 12px">Add Arabic to your home screen or desktop. It opens full screen and works offline.</p><button class="btn primary" id="do-install">Install the app</button>';
+    if (isIOS()) return '<ol class="steps"><li>In <strong>Safari</strong>, tap the <strong>Share</strong> button (the square with an arrow).</li><li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li><li>Open <strong>Arabic</strong> from your home screen and sign in under “Account & sync” to bring your progress.</li></ol>';
+    return '<ol class="steps"><li>In Chrome or Edge, open the browser menu (⋮).</li><li>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li><li>Open <strong>Arabic</strong> from your home screen or app list.</li></ol>';
+  }
+
+  function viewSettings() {
+    if (!arVoice) pickVoice();
+    var st = state.settings;
+    view.innerHTML = '<div class="narrow stack settings">' +
+      '<h1 class="greet" style="margin:0"><span>Settings</span><span class="ar" lang="ar">' + ar('الْإِعْدَادَات') + '</span></h1>' +
+
+      '<section class="panel"><h2>Diacritics</h2>' +
+        '<div class="field"><label for="s-h">Show diacritics</label><input type="checkbox" class="switch" id="s-h"' + (st.showH ? ' checked' : '') + '></div>' +
+        '<div class="field"><span>Colour</span><div class="swatches" role="group" aria-label="Diacritic colour" id="s-sw">' +
+          COLORS.map(function (c) {
+            return '<button class="swatch" data-color="' + c.id + '" aria-label="' + c.name + '" aria-pressed="' + (c.id === st.color) + '"><span style="background:' + c.hex + '"></span></button>';
+          }).join('') + '</div></div>' +
+        '<div class="set-preview ar" lang="ar">' + ar('أَهْلًا وَسَهْلًا يَا أنطوان') + '</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>Flashcards</h2>' +
+        '<div class="field"><label for="s-dir">Card direction</label><select id="s-dir">' +
+          opt('mixed', 'Mixed', st.direction) + opt('ar', 'Arabic → English', st.direction) + opt('en', 'English → Arabic', st.direction) + '</select></div>' +
+        '<div class="field"><label for="s-new">New words per day</label><select id="s-new">' +
+          [1, 2, 3, 5, 10, 15, 20, 30].map(function (n) { return opt(String(n), String(n), String(st.newPerDay)); }).join('') + '</select></div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>Levantine</h2>' +
+        '<div class="field"><label for="s-lvnew">New sentences per day</label><select id="s-lvnew">' +
+          [3, 5, 10, 15].map(function (n) { return opt(String(n), String(n), String(st.lvNewPerDay)); }).join('') + '</select></div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>Misbaha</h2>' +
+        '<div class="field"><label for="s-bead">Bead colour</label><select id="s-bead">' +
+          opt('amber', 'Amber', st.beadColor || 'amber') + opt('ink', 'Ink', st.beadColor || 'amber') + opt('olive', 'Olive', st.beadColor || 'amber') + '</select></div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>Account &amp; sync</h2>' +
+        '<div id="sync-panel"></div>' +
+        '<p class="muted small" style="margin:16px 0 10px">Backup file</p>' +
+        '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+          '<button class="btn" id="export">Export backup</button>' +
+          '<button class="btn" id="import">Import</button>' +
+          '<input type="file" id="import-file" accept="application/json,.json" hidden>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="panel"><h2>Install the app</h2>' + installHTML() + '</section>' +
+
+      '<section class="panel"><h2>About</h2>' +
+        '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'no Arabic voice found on this device — add one in your system’s speech settings') + '.</p>' +
+        '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences · ' + LV.length + ' Levantine sentences</p>' +
+      '</section>' +
+    '</div>';
+
+    $('#s-h').addEventListener('change', function (e) { st.showH = e.target.checked; save(); renderControls(); viewSettings(); });
+    $('#s-sw').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-color]'); if (!b) return;
+      st.color = b.getAttribute('data-color'); save(); renderControls(); viewSettings();
+    });
+    $('#s-dir').addEventListener('change', function (e) { st.direction = e.target.value; save(); });
+    $('#s-new').addEventListener('change', function (e) { st.newPerDay = parseInt(e.target.value, 10); save(); });
+    $('#s-lvnew').addEventListener('change', function (e) { st.lvNewPerDay = parseInt(e.target.value, 10); save(); });
+    $('#s-bead').addEventListener('change', function (e) { st.beadColor = e.target.value; save(); });
+    $('#export').addEventListener('click', exportData);
+    $('#import').addEventListener('click', function () { $('#import-file').click(); });
+    $('#import-file').addEventListener('change', importData);
+    var ib = $('#do-install');
+    if (ib) ib.addEventListener('click', function () {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      installPrompt.userChoice.then(function () { installPrompt = null; viewSettings(); });
+    });
+    renderSyncPanel();
+  }
 
   // ─────────────────────────── Conversation lessons ───────────────────────────
   var LESSONS = window.LESSONS || [];
@@ -1469,6 +1518,7 @@
     else if (route === 'lvstudy') renderLvStudy();
     else if (route === 'lessons') viewLessons();
     else if (route === 'misbaha') viewMisbaha();
+    else if (route === 'settings') viewSettings();
     else if (route === 'lesson') viewLesson(currentParams());
     else if (route === 'levantine') viewLevantine();
     else viewDashboard();
@@ -1476,7 +1526,7 @@
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'levantine', 'lvstudy', 'lessons', 'lesson', 'misbaha'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'levantine', 'lvstudy', 'lessons', 'lesson', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
     var navName = name === 'lvstudy' ? 'levantine' : name === 'lesson' ? 'lessons' : name;
@@ -1487,11 +1537,18 @@
     else if (name === 'lvstudy') viewLvStudy(currentParams());
     else if (name === 'lessons') viewLessons();
     else if (name === 'misbaha') viewMisbaha();
+    else if (name === 'settings') viewSettings();
     else if (name === 'lesson') viewLesson(currentParams());
     else viewDashboard();
     window.scrollTo({ top: 0 });
   }
   window.addEventListener('hashchange', onRoute);
+
+  // offline support + home-screen install (only when served from the web, not from a local file)
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+  if (isStandalone()) document.documentElement.classList.add('standalone');
 
   renderControls();
   onRoute();
