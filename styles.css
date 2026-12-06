@@ -315,3 +315,38 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   .dl-bubble { min-width: 0; }
   .lesson-grid { grid-template-columns: 1fr; }
 }
+
+/* ── Misbaha ── */
+.mb { max-width: 480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.mb .hello h1 { font-size: 28px; }
+.mb-card { padding: 18px 20px; gap: 6px; }
+.mb-sentence { font-size: clamp(26px, 6.5vw, 32px); line-height: 1.85; text-align: right; }
+.mb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mb-en { font-size: 16px; }
+.mb-listen { width: 44px; padding: 0; flex: none; }
+.mb-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mb-chip { background: #fff; cursor: pointer; font-size: 13px; padding: 2px 10px; }
+.mb-chip .ar { font-size: 17px; line-height: 1.6; }
+.mb-chip:hover { border-color: var(--ink); }
+.mb-string { position: relative; height: 480px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; border-radius: 16px; }
+.mb-string:active { cursor: grabbing; }
+.mb-strand { position: absolute; left: 50%; top: 0; width: 120px; height: 480px; margin-left: -60px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 24%, #000 76%, transparent 100%); }
+.mb-cord { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #C9B79C; }
+.mb-beads { position: absolute; inset: 0; }
+.mb-bead { position: absolute; left: 50%; width: 30px; height: 30px; margin-left: -15px; border-radius: 999px; box-sizing: border-box;
+  border: 2px solid #cfcfcf; background: #fff; transition: top .45s cubic-bezier(.2,.8,.2,1), background .3s, border-color .3s; }
+.mb-ball { position: absolute; left: 50%; top: 196px; width: 88px; height: 88px; margin-left: -44px; border-radius: 999px;
+  box-shadow: inset -10px -12px 0 rgba(0,0,0,0.12), inset 9px 9px 0 rgba(255,255,255,0.2); }
+.mb-left { position: absolute; left: 0; top: 196px; height: 88px; width: 118px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.mb-hint-title { font-weight: 600; font-size: 14px; }
+.mb-right { position: absolute; right: 0; top: 196px; height: 88px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 2px; }
+.mb-count { font-size: 38px; font-weight: 700; line-height: 1; }
+.mb-count small { font-size: 18px; color: #777; font-weight: 500; }
+#mb-count-ar { font-size: 17px; }
+.mb-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mb-foot select { min-height: 36px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 8px; background: #fff; margin-left: 6px; }
+@media (prefers-reduced-motion: reduce) { .mb-bead { transition: none; } }
+
+[hidden] { display: none !important; }
