@@ -8,6 +8,7 @@
   var DAY = 86400000;
   var COLORS = [
     { id: 'green', hex: '#2fa35a', name: 'Green' },
+    { id: 'olive', hex: '#7a8f2e', name: 'Olive' },
     { id: 'blue', hex: '#1f6feb', name: 'Blue' },
     { id: 'orange', hex: '#d9480f', name: 'Orange' },
     { id: 'purple', hex: '#8b3fd9', name: 'Purple' },
@@ -463,7 +464,7 @@
       var s = ws.filter(isStarted).length;
       var pct = Math.round((l / ws.length) * 100);
       return '<div class="theme-row"><span>' + esc(t.label) + ' <span class="muted small">· ' + l + ' learned, ' + s + ' started of ' + ws.length + '</span></span>' +
-        '<a href="#/study?theme=' + t.id + '">Study</a>' +
+        '<a href="#/words?theme=' + t.id + '">Words</a> · <a href="#/study?theme=' + t.id + '">Flashcards</a>' +
         '<div class="bar" role="img" aria-label="' + pct + '% learned"><div style="width:' + pct + '%"></div></div></div>';
     }).join('');
 
@@ -494,7 +495,6 @@
         '</div>' +
         lessonsDashboardHTML() +
         misbahaDashboardHTML() +
-        lvDashboardHTML() +
         '<div class="row">' +
           '<section class="panel grow"><h2>Words by theme</h2>' + themes + '</section>' +
           '<section class="panel side"><h2>Trickiest words</h2>' + trickyHTML + '</section>' +
@@ -821,7 +821,7 @@
     if (!cur) {
       view.innerHTML = '<div class="mb">' + head + '<section class="card front"><div class="lv-front-en">Your misbaha needs a few more words</div>' +
         '<div class="muted">Sentences appear as soon as you’ve studied every word in them. Do a flashcard session and come back.</div>' +
-        '<a class="btn primary" href="#/study">Study flashcards</a></section></div>';
+        '<a class="btn primary" href="#/study">Open flashcards</a></section></div>';
       return;
     }
     if (M.count >= 10) { renderMisbahaDone(cur, head); return; }
@@ -1004,11 +1004,6 @@
           [1, 2, 3, 5, 10, 15, 20, 30].map(function (n) { return opt(String(n), String(n), String(st.newPerDay)); }).join('') + '</select></div>' +
       '</section>' +
 
-      '<section class="panel"><h2>Levantine</h2>' +
-        '<div class="field"><label for="s-lvnew">New sentences per day</label><select id="s-lvnew">' +
-          [3, 5, 10, 15].map(function (n) { return opt(String(n), String(n), String(st.lvNewPerDay)); }).join('') + '</select></div>' +
-      '</section>' +
-
       '<section class="panel"><h2>Misbaha</h2>' +
         '<div class="field"><label for="s-bead">Bead colour</label><select id="s-bead">' +
           opt('amber', 'Amber', st.beadColor || 'amber') + opt('ink', 'Ink', st.beadColor || 'amber') + opt('olive', 'Olive', st.beadColor || 'amber') + '</select></div>' +
@@ -1028,7 +1023,7 @@
 
       '<section class="panel"><h2>About</h2>' +
         '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'your device’s default Arabic voice (the browser doesn’t name it)') + '. <button class="btn" id="test-voice" style="min-height:36px;margin-left:6px">' + speakerIcon() + ' Test</button></p>' +
-        '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences · ' + LV.length + ' Levantine sentences</p>' +
+        '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences</p>' +
       '</section>' +
     '</div>';
 
@@ -1039,7 +1034,6 @@
     });
     $('#s-dir').addEventListener('change', function (e) { st.direction = e.target.value; save(); });
     $('#s-new').addEventListener('change', function (e) { st.newPerDay = parseInt(e.target.value, 10); save(); });
-    $('#s-lvnew').addEventListener('change', function (e) { st.lvNewPerDay = parseInt(e.target.value, 10); save(); });
     $('#s-bead').addEventListener('change', function (e) { st.beadColor = e.target.value; save(); });
     $('#export').addEventListener('click', exportData);
     $('#import').addEventListener('click', function () { $('#import-file').click(); });
@@ -1494,36 +1488,112 @@
     else if ((e.key === 'r' || e.key === 'R') && lvSession.revealed && canRecord()) { e.preventDefault(); toggleRecording(); }
   });
 
-  // ─────────────────────────── Word list ───────────────────────────
-  var wordQuery = '';
-  function viewWords() {
-    view.innerHTML = '<div class="stack">' +
-      '<input class="search" id="q" type="search" placeholder="Search in English, French, Spanish, Arabic or transliteration" aria-label="Search words" value="' + esc(wordQuery) + '">' +
-      '<div class="legend"><span><i class="dot"></i> new</span><span><i class="dot learning"></i> learning</span><span><i class="dot learned"></i> learned</span></div>' +
-      '<div id="wgroups" class="stack"></div></div>';
-    $('#q').addEventListener('input', function (e) { wordQuery = e.target.value; renderWordGroups(); });
-    renderWordGroups();
+  // ─────────────────────────── Words: categories → word tiles → word page ───────────────────────────
+  // Mastery 0–5: 0 never seen · 1 just seen · 2 a day or two · 3 learned (3+ days) · 4 solid (10+ days) · 5 mastered (30+ days).
+  // Based on the weaker side of the card (Arabic → English and English → Arabic), following the card-direction setting.
+  var LEVEL_NAMES = ['New', 'Seen', 'Learning', 'Learned', 'Solid', 'Mastered'];
+  function wordLevel(w) {
+    var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
+    if (!a && !e) return 0;
+    var dir = state.settings.direction;
+    var need = dir === 'ar' ? [a] : dir === 'en' ? [e] : [a, e];
+    var iv = Math.min.apply(null, need.map(function (c) { return c ? c.interval || 0 : 0; }));
+    return iv >= 30 ? 5 : iv >= 10 ? 4 : iv >= LEARNED_DAYS ? 3 : iv >= 1 ? 2 : 1;
   }
-  function renderWordGroups() {
+  function levelLegend() {
+    return '<div class="lv-legend" aria-label="Colour key">' + LEVEL_NAMES.map(function (n, i) {
+      return '<span><i class="wt-swatch m' + i + '"></i>' + n + '</span>';
+    }).join('') + '</div>';
+  }
+  function wordTile(w) {
+    var lv = wordLevel(w);
+    return '<a class="wtile m' + lv + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
+      '<span class="ar" lang="ar">' + ar(w.ar) + '</span></a>';
+  }
+  function themeWords(id) { return availWords().filter(function (w) { return w.theme === id; }); }
+
+  var wordQuery = '';
+  var wordsTheme = null;
+  function viewWords(params) {
+    wordsTheme = params && params.theme && THEMES.some(function (t) { return t.id === params.theme; }) ? params.theme : null;
+    if (wordsTheme) {
+      var t = THEMES.find(function (x) { return x.id === wordsTheme; });
+      var ws = themeWords(t.id);
+      var seen = ws.filter(isStarted).length;
+      view.innerHTML = '<div class="stack">' +
+        '<a class="back" href="#/words">← All categories</a>' +
+        '<div class="cat-head"><div><h1>' + esc(t.label) + '</h1>' +
+          '<div class="muted small">' + ws.length + ' words · ' + seen + ' encountered</div></div>' +
+          '<a class="btn primary" href="#/study?theme=' + t.id + '">Flashcards</a></div>' +
+        levelLegend() +
+        '<div class="wgrid">' + ws.map(wordTile).join('') + '</div></div>';
+      return;
+    }
+    view.innerHTML = '<div class="stack">' +
+      '<h1 class="greet" style="margin:0"><span>Words</span><span class="ar" lang="ar">' + ar('الْكَلِمَات') + '</span></h1>' +
+      '<input class="search" id="q" type="search" placeholder="Search in English, French, Spanish, Arabic or transliteration" aria-label="Search words" value="' + esc(wordQuery) + '">' +
+      '<div id="wbody" class="stack"></div></div>';
+    $('#q').addEventListener('input', function (e) { wordQuery = e.target.value; renderWords(); });
+    renderWords();
+  }
+  function renderWords() {
+    if (wordsTheme) { viewWords({ theme: wordsTheme }); return; }
+    var body = $('#wbody'); if (!body) return;
     var q = wordQuery.trim().toLowerCase();
-    var qs = strip(q);
-    var html = THEMES.map(function (t) {
-      var ws = availWords().filter(function (w) {
-        if (w.theme !== t.id) return false;
-        if (!q) return true;
+    if (q) {
+      var qs = strip(q);
+      var hits = availWords().filter(function (w) {
         return w.en.toLowerCase().indexOf(q) > -1 || w.tr.toLowerCase().indexOf(q) > -1 || strip(w.ar).indexOf(qs) > -1 ||
           (w.cog || []).some(function (c) { return c[1].toLowerCase().indexOf(q) > -1; });
       });
-      if (!ws.length) return '';
-      return '<section class="wgroup"><h2>' + esc(t.label) + '</h2><div class="wlist">' + ws.map(function (w) {
-        return '<button class="witem" data-word="' + w.id + '"><span style="display:flex;align-items:center;gap:10px"><i class="dot ' + wordStatus(w) + '" aria-hidden="true"></i><span class="en">' + esc(w.en) + '</span></span>' +
-          '<span class="ar" lang="ar">' + ar(w.ar) + '</span></button>';
-      }).join('') + '</div></section>';
-    }).join('');
-    $('#wgroups').innerHTML = html || '<p class="muted">No word matches.</p>';
-    $all('[data-word]').forEach(function (b) {
-      b.addEventListener('click', function () { openWord(BY_ID[b.getAttribute('data-word')]); });
-    });
+      body.innerHTML = hits.length
+        ? '<div class="muted small">' + hits.length + ' match' + (hits.length > 1 ? 'es' : '') + '</div><div class="wgrid">' + hits.map(wordTile).join('') + '</div>'
+        : '<p class="muted">No word matches.</p>';
+      return;
+    }
+    var all = availWords();
+    var allSeen = all.filter(isStarted).length;
+    body.innerHTML = '<div class="muted small">' + all.length + ' words in ' + THEMES.filter(function (t) { return themeWords(t.id).length; }).length +
+      ' categories · ' + allSeen + ' encountered</div>' +
+      '<div class="catgrid">' + THEMES.map(function (t) {
+        var ws = themeWords(t.id);
+        if (!ws.length) return '';
+        var counts = [0, 0, 0, 0, 0, 0];
+        ws.forEach(function (w) { counts[wordLevel(w)]++; });
+        var seen = ws.length - counts[0];
+        var bar = counts.map(function (n, i) { return n && i ? '<i class="m' + i + '" style="flex:' + n + '"></i>' : ''; }).join('') +
+          (counts[0] ? '<i class="m0" style="flex:' + counts[0] + '"></i>' : '');
+        return '<a class="cattile' + (seen === ws.length ? ' all' : '') + '" href="#/words?theme=' + t.id + '">' +
+          '<span class="cat-name">' + esc(t.label) + '</span>' +
+          '<span class="cat-count"><b>' + seen + '</b> / ' + ws.length + ' <span class="muted">encountered</span></span>' +
+          '<span class="cat-bar" aria-hidden="true">' + bar + '</span></a>';
+      }).join('') + '</div>' + levelLegend();
+  }
+  function viewWord(params) {
+    var w = BY_ID[params.id];
+    if (!w || !isAvailable(w)) { location.hash = '#/words'; return; }
+    var t = THEMES.find(function (x) { return x.id === w.theme; }) || { id: '', label: 'Words' };
+    var ws = themeWords(w.theme), i = ws.indexOf(w);
+    var prev = ws[i - 1], next = ws[i + 1];
+    var lv = wordLevel(w);
+    var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
+    var dues = [a, e].filter(Boolean).map(function (c) { return c.due; });
+    var dueTxt = '';
+    if (dues.length) {
+      var d = Math.round((startOfDay(Math.min.apply(null, dues)) - startOfDay()) / DAY);
+      dueTxt = d <= 0 ? ' · review due today' : d === 1 ? ' · next review tomorrow' : ' · next review in ' + d + ' days';
+    }
+    view.innerHTML = '<div class="narrow stack">' +
+      '<div class="word-nav">' +
+        '<a class="back" href="#/words?theme=' + t.id + '">← ' + esc(t.label) + '</a>' +
+        '<span class="word-pn">' +
+          (prev ? '<a class="btn" href="#/word?id=' + encodeURIComponent(prev.id) + '" aria-label="Previous word">‹</a>' : '') +
+          '<span class="muted small">' + (i + 1) + ' / ' + ws.length + '</span>' +
+          (next ? '<a class="btn" href="#/word?id=' + encodeURIComponent(next.id) + '" aria-label="Next word">›</a>' : '') +
+        '</span></div>' +
+      '<div class="mastery"><i class="wt-swatch m' + lv + '"></i><span>' + LEVEL_NAMES[lv] + esc(dueTxt) + '</span></div>' +
+      '<section class="card">' + detailsHTML(w) + '</section>' +
+    '</div>';
   }
   function openWord(w) {
     var d = document.createElement('dialog');
@@ -1547,27 +1617,25 @@
   }
   function rerender() {
     if (route === 'study') renderStudy();
-    else if (route === 'words') renderWordGroups();
-    else if (route === 'lvstudy') renderLvStudy();
+    else if (route === 'words') renderWords();
+    else if (route === 'word') viewWord(currentParams());
     else if (route === 'lessons') viewLessons();
     else if (route === 'misbaha') viewMisbaha();
     else if (route === 'settings') viewSettings();
     else if (route === 'lesson') viewLesson(currentParams());
-    else if (route === 'levantine') viewLevantine();
     else viewDashboard();
   }
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'levantine', 'lvstudy', 'lessons', 'lesson', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
-    var navName = name === 'lvstudy' ? 'levantine' : name === 'lesson' ? 'lessons' : name;
+    var navName = name === 'word' ? 'words' : name === 'lesson' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
     if (name === 'study') viewStudy(currentParams());
-    else if (name === 'words') viewWords();
-    else if (name === 'levantine') viewLevantine();
-    else if (name === 'lvstudy') viewLvStudy(currentParams());
+    else if (name === 'words') viewWords(currentParams());
+    else if (name === 'word') viewWord(currentParams());
     else if (name === 'lessons') viewLessons();
     else if (name === 'misbaha') viewMisbaha();
     else if (name === 'settings') viewSettings();

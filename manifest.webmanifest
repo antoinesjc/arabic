@@ -1,7 +1,7 @@
 {
   "name": "Arabic — عربي",
   "short_name": "Arabic",
-  "description": "Antoine’s Arabic: flashcards, lessons, misbaha and Levantine practice.",
+  "description": "Antoine’s Arabic: flashcards, lessons and misbaha.",
   "lang": "en",
   "start_url": "./#/dashboard",
   "scope": "./",

@@ -15,15 +15,17 @@ Open **https://antoinesjc.github.io/arabic/** and install it on your home screen
 The installed app opens full screen, works offline (manifest + service worker), and keeps your progress in sync
 when you sign in under Settings → Account & sync. You can also still open `index.html` directly from a copy of the repo.
 
-Settings (gear icon): diacritics on/off and colour, card direction, new words per day, Levantine pace, bead colour,
+Settings (gear icon): diacritics on/off and colour, card direction, new words per day, bead colour,
 account & sync, backup, and install help.
 
 - **Dashboard**: words learned, cards due today, streak, accuracy, progress per theme, trickiest words, settings and backup.
-- **Study**: spaced-repetition flashcards that mix Arabic → English and English → Arabic.
+- **Flashcards**: spaced-repetition flashcards that mix Arabic → English and English → Arabic.
   A new word is first shown Arabic → English; once you pass it, the English → Arabic card joins the deck.
   Rate each card *Again / Hard / Good / Easy* and the app schedules the next review.
-  New words come in at 2 a day by default (change it under Settings on the dashboard).
-- **Words**: all words by theme, searchable (also by their English, French or Spanish relative); click one for its full card.
+  New words come in at 2 a day by default (change it under Settings).
+- **Words**: category tiles (words in the category, how many you have encountered, and a bar of how well you know them).
+  Open one for a 3-column grid of Arabic-only tiles, shaded from white (never seen) through light olive to dark olive (mastered, 30+ days);
+  tap a tile for the word's own page. The search box (English, French, Spanish, Arabic or transliteration) searches across all categories.
 - **Lessons**: a beginner conversation course of 8 short dialogues in Modern Standard Arabic, starring Antoine
   (greetings, introductions, where you live, languages, work, at the café, numbers, directions). Each line has transliteration,
   English, audio and a word-by-word breakdown; “Play my part” hides your lines so you say them first.
@@ -33,11 +35,7 @@ account & sync, backup, and install help.
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
   The next sentence comes only after the tenth bead. Sentences live in `js/misbaha.js`, each tagged with the words it uses,
   so more unlock as your vocabulary grows.
-- **Levantine**: spoken Arabic of Syria, Lebanon, Palestine and Jordan — one everyday sentence for each of the 100 core words,
-  with transliteration, a word-by-word breakdown, the key word next to its standard-Arabic form, and speaking tips.
-  A new sentence starts as *listen → understand*; once you pass it, a *say it out loud* card (English → Levantine) joins the deck.
-  “Record yourself” lets you play back your own pronunciation. Levantine progress is kept separately and does **not** count toward the city.
-  Audio prefers a Lebanese/Syrian/Jordanian voice when the browser has one (Microsoft Edge does).
+- **Levantine**: switched off for now (focus on standard Arabic). The sentences stay in `js/levantine.js` and earlier progress is kept.
 - **Your city** (dashboard): a desert that grows into a Dubai-style skyline over 40 levels as your vocabulary grows.
   Skyscrapers start going up under cranes at 600 words; the city is finished at about 5,000 words (fluency, ≈ B2–C1).
   Learned words count fully, words still being learned count half. Levels are defined in `js/city.js`.
