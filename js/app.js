@@ -448,61 +448,84 @@
     var AV = availWords();
     var learned = AV.filter(function (w) { return wordStatus(w) === 'learned'; }).length;
     var started = AV.filter(isStarted).length;
-    var due = countDueToday();
-    var newLeft = Math.min(Math.max(0, state.settings.newPerDay - introducedToday()), AV.length - started);
-    var acc = accuracy7();
     var hour = new Date().getHours();
     // Arabic greeting: صباح الخير in the morning, مساء الخير from noon on
     var greetAr = (hour < 12 ? 'صَبَاحُ الْخَيْرِ' : 'مَسَاءُ الْخَيْرِ') + ' يَا أنطوان';
     var greetTr = (hour < 12 ? 'ṣabāḥu l-khayri' : 'masāʾu l-khayri') + ' yā Anṭwān';
     var greetEn = hour < 12 ? 'Good morning, Antoine' : hour < 18 ? 'Good afternoon, Antoine' : 'Good evening, Antoine';
 
-    var themes = THEMES.map(function (t) {
-      var ws = AV.filter(function (w) { return w.theme === t.id; });
-      if (!ws.length) return '';
-      var l = ws.filter(function (w) { return wordStatus(w) === 'learned'; }).length;
-      var s = ws.filter(isStarted).length;
-      var pct = Math.round((l / ws.length) * 100);
-      return '<div class="theme-row"><span>' + esc(t.label) + ' <span class="muted small">· ' + l + ' learned, ' + s + ' started of ' + ws.length + '</span></span>' +
-        '<a href="#/words?theme=' + t.id + '">Words</a> · <a href="#/study?theme=' + t.id + '">Flashcards</a>' +
-        '<div class="bar" role="img" aria-label="' + pct + '% learned"><div style="width:' + pct + '%"></div></div></div>';
-    }).join('');
+    // all-time numbers
+    var totalReviews = Object.keys(state.log).reduce(function (n, d) { return n + (state.log[d].n || 0); }, 0);
+    var mastered = AV.filter(function (w) { return wordLevel(w) === 5; }).length;
 
-    var tricky = WORDS.map(function (w) {
+    // vocabulary by mastery level (white → dark olive)
+    var counts = [0, 0, 0, 0, 0, 0];
+    AV.forEach(function (w) { counts[wordLevel(w)]++; });
+    var mastery = '<section class="panel"><h2>Your vocabulary</h2>' +
+      '<div class="mbar" role="img" aria-label="' + counts.map(function (n, i) { return n + ' ' + LEVEL_NAMES[i].toLowerCase(); }).join(', ') + '">' +
+        counts.map(function (n, i) { return n ? '<i class="m' + i + '" style="flex:' + n + '"></i>' : ''; }).join('') + '</div>' +
+      '<div class="mlegend">' + counts.map(function (n, i) {
+        return '<span><i class="wt-swatch m' + i + '"></i><b>' + n + '</b> ' + LEVEL_NAMES[i].toLowerCase() + '</span>';
+      }).join('') + '</div></section>';
+
+    // activity: reviews per day over the last 12 weeks, Monday-first columns
+    var WEEKS = 12, today = startOfDay(), dow = (new Date(today).getDay() + 6) % 7;
+    var first = today - (dow + (WEEKS - 1) * 7) * DAY;
+    var cells = '', active = 0, weekReviews = 0, weekNew = 0;
+    for (var i = 0; i < WEEKS * 7; i++) {
+      var t = first + i * DAY, k = dayKey(t), n = state.log[k] ? state.log[k].n : 0;
+      if (t > today) { cells += '<i class="hm-future"></i>'; continue; }
+      if (n) active++;
+      if (today - t < 7 * DAY) { weekReviews += n; weekNew += state.introduced[k] || 0; }
+      var lvl = !n ? 0 : n < 10 ? 1 : n < 25 ? 2 : n < 50 ? 3 : 4;
+      cells += '<i class="hm' + lvl + (t === today ? ' hm-today' : '') + '" title="' + esc(k) + ': ' + n + ' review' + (n === 1 ? '' : 's') + '"></i>';
+    }
+    var activity = '<section class="panel grow"><h2>Activity</h2>' +
+      '<div class="hm" aria-label="Reviews per day, last ' + WEEKS + ' weeks">' + cells + '</div>' +
+      '<div class="hm-foot muted small"><span>Last ' + WEEKS + ' weeks · ' + active + ' active day' + (active === 1 ? '' : 's') + '</span>' +
+        '<span class="hm-key">less <i class="hm0"></i><i class="hm1"></i><i class="hm2"></i><i class="hm3"></i><i class="hm4"></i> more</span></div>' +
+      '<p class="small" style="margin:10px 0 0">This week: <b>' + weekReviews + '</b> reviews · <b>' + weekNew + '</b> new word' + (weekNew === 1 ? '' : 's') + '</p>' +
+    '</section>';
+
+    var tricky = AV.map(function (w) {
       var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
       return { w: w, n: (a ? a.lapses || 0 : 0) + (e ? e.lapses || 0 : 0) };
     }).filter(function (x) { return x.n > 0; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
     var trickyHTML = tricky.length ? tricky.map(function (x) {
-      return '<div class="tricky"><span class="ar" lang="ar">' + ar(x.w.ar) + '</span><span class="muted">' + esc(x.w.en) + ' · missed ' + x.n + '×</span></div>';
+      return '<a class="tricky" href="#/word?id=' + encodeURIComponent(x.w.id) + '"><span class="ar" lang="ar">' + ar(x.w.ar) + '</span><span class="muted">' + esc(x.w.en) + ' · missed ' + x.n + '×</span></a>';
     }).join('') : '<p class="muted small" style="margin:0">Words you forget will show up here.</p>';
 
-    var startLabel = due + newLeft === 0 ? 'Nothing due — practise anyway' :
-      'Start session · ' + due + ' due' + (newLeft ? ' · ' + newLeft + ' new' : '');
-
     view.innerHTML = '' +
-      '<div class="stack" style="gap:28px">' +
+      '<div class="stack" style="gap:24px">' +
         '<div class="hello"><div><div class="muted small">' + esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })) + '</div>' +
           '<h1 class="greet"><span class="ar" lang="ar">' + ar(greetAr) + '</span>' +
             '<button class="btn icon-btn greet-listen" data-speak="' + esc(greetAr) + '" aria-label="Listen to the greeting">' + speakerIcon() + '</button></h1>' +
-          '<div class="muted small"><em>' + esc(greetTr) + '</em> · ' + esc(greetEn) + '</div></div>' +
-          '<a class="btn primary big" href="#/study">' + esc(startLabel) + '</a></div>' +
+          '<div class="muted small"><em>' + esc(greetTr) + '</em> · ' + esc(greetEn) + '</div></div></div>' +
         cityHTML(learned, started) +
         '<div class="tiles">' +
-          tile('Words learned', learned + '<small> / ' + AV.length + '</small>', started + ' started') +
-          tile('Due today', due, newLeft + ' new words available') +
-          tile('Day streak', streak(), (state.log[dayKey()] ? state.log[dayKey()].n : 0) + ' reviews today') +
-          tile('Accuracy, last 7 days', acc == null ? '—' : acc + '%', 'answers not marked “Again”') +
+          tile('Words learned', learned + '<small> / ' + AV.length + '</small>', mastered + ' mastered') +
+          tile('Words encountered', started, (AV.length - started) + ' still to meet') +
+          tile('Day streak', streak(), 'best: ' + bestStreak() + ' day' + (bestStreak() === 1 ? '' : 's')) +
+          tile('Reviews, all time', totalReviews.toLocaleString(), (state.log[dayKey()] ? state.log[dayKey()].n : 0) + ' today') +
         '</div>' +
+        mastery +
+        '<div class="row">' + activity +
+          '<section class="panel side"><h2>Trickiest words</h2>' + trickyHTML + '</section></div>' +
         lessonsDashboardHTML() +
-        misbahaDashboardHTML() +
-        '<div class="row">' +
-          '<section class="panel grow"><h2>Words by theme</h2>' + themes + '</section>' +
-          '<section class="panel side"><h2>Trickiest words</h2>' + trickyHTML + '</section>' +
-        '</div>' +
       '</div>';
 
     var pv = $('#city-preview');
     if (pv) pv.addEventListener('click', function () { cityPreview = !cityPreview; viewDashboard(); });
+  }
+  function bestStreak() {
+    var days = Object.keys(state.log).filter(function (d) { return state.log[d].n > 0; }).sort();
+    var best = 0, run = 0, prev = null;
+    days.forEach(function (d) {
+      var t = new Date(d + 'T12:00:00').getTime();
+      run = prev != null && Math.round((t - prev) / DAY) === 1 ? run + 1 : 1;
+      best = Math.max(best, run); prev = t;
+    });
+    return best;
   }
 
   function renderSyncPanel() {
@@ -797,14 +820,40 @@
   function mbBeadTop(n, count) { return n < count ? 268 + (count - 1 - n) * 34 : 142 - (n - count) * 34; }
   function toArDigits(n) { return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; }); }
 
-  function misbahaDashboardHTML() {
-    if (!MB.length) return '';
-    var t = mbToday(), unlocked = MB.filter(mbEligible).length;
-    return '<section class="panel lv-panel">' +
-      '<div><h2 style="margin:0 0 4px">Misbaha <span class="ar" lang="ar" style="font-size:22px">' + ar('مِسْبَحَة') + '</span></h2>' +
-      '<div class="muted small">Today: ' + t.s + ' sentence' + (t.s === 1 ? '' : 's') + ', ' + t.r + ' repetitions · ' + unlocked + ' of ' + MB.length + ' sentences unlocked</div></div>' +
-      '<a class="btn primary" href="#/misbaha">Open the misbaha</a>' +
+  // The misbaha fills the screen between the header and the tab bar, so nothing needs scrolling while you count.
+  // Only the bead strand in the middle catches swipes; the rest of the page scrolls normally.
+  function mbFit() {
+    var mb = $('.mb'); if (!mb) return;
+    var top = mb.getBoundingClientRect().top + window.scrollY;
+    var tb = $('.tabbar'), tbH = tb && getComputedStyle(tb).display !== 'none' ? tb.offsetHeight : 0;
+    mb.style.height = Math.max(440, window.innerHeight - top - tbH - 12) + 'px';
+    var str = $('#mb-string'); if (!str) return;
+    var B = Math.round((str.clientHeight - 88) / 2);
+    str.style.setProperty('--mb-b', B + 'px');
+    str.setAttribute('data-b', B);
+    if (state.misbaha.count < 10 && $('#mb-count')) mbLayout(); else mbDoneLayout();
+  }
+  window.addEventListener('resize', function () { if (route === 'misbaha') mbFit(); });
+  function mbB() { var s = $('#mb-string'); return s ? +s.getAttribute('data-b') || 176 : 176; }
+  function mbBeadTop(n, count) { var B = mbB(); return n < count ? B + 92 + (count - 1 - n) * 34 : B - 34 - (n - count) * 34; }
+
+  function mbCardHTML(cur, done) {
+    var open = state.settings.mbOpen !== false;
+    var chips = cur.w.map(function (id) {
+      var w = BY_ID[id];
+      return '<button class="pill mb-chip" data-word="' + id + '"><span class="ar" lang="ar">' + ar(w.ar) + '</span> ' + esc(w.en.split(/[,;(]/)[0].trim()) + '</button>';
+    }).join('');
+    return '<section class="card mb-card' + (open ? '' : ' closed') + (done ? ' mb-card-done' : '') + '">' +
+      '<div class="mb-row mb-top">' +
+        '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button>' +
+        '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div></div>' +
+      (open ? '<div class="mb-tr">' + esc(cur.tr) + '</div><div class="mb-en">' + esc(cur.en) + '</div><div class="mb-words">' + chips + '</div>' : '') +
+      '<button class="mb-trtoggle" id="mb-open" aria-expanded="' + open + '">' + (open ? 'Hide details ▴' : 'Transliteration, meaning & words ▾') + '</button>' +
     '</section>';
+  }
+  function mbBindCard() {
+    $('#mb-open').addEventListener('click', function () { state.settings.mbOpen = state.settings.mbOpen === false; save(); viewMisbaha(); });
+    $all('.mb-chip').forEach(function (b) { b.addEventListener('click', function () { openWord(BY_ID[b.getAttribute('data-word')]); }); });
   }
 
   function viewMisbaha() {
@@ -814,46 +863,29 @@
       var p = mbPick();
       if (p) { M.cur = p.ar; M.count = 0; save(); cur = p; }
     }
-    var unlocked = MB.filter(mbEligible).length, t = mbToday(), c = mbColors();
-    var head = '<div class="hello"><div><div class="muted small">Say it out loud, ten times</div>' +
-      '<h1 class="greet"><span>Misbaha</span><span class="ar" lang="ar">' + ar('مِسْبَحَة') + '</span></h1></div>' +
-      '<div class="small muted" style="text-align:right">Today<br><strong style="color:var(--ink)">' + t.s + '</strong> sentences · <strong style="color:var(--ink)">' + t.r + '</strong> reps</div></div>';
+    var c = mbColors();
     if (!cur) {
-      view.innerHTML = '<div class="mb">' + head + '<section class="card front"><div class="lv-front-en">Your misbaha needs a few more words</div>' +
+      view.innerHTML = '<div class="narrow stack"><section class="card front"><div class="lv-front-en">Your misbaha needs a few more words</div>' +
         '<div class="muted">Sentences appear as soon as you’ve studied every word in them. Do a flashcard session and come back.</div>' +
         '<a class="btn primary" href="#/study">Open flashcards</a></section></div>';
       return;
     }
-    if (M.count >= 10) { renderMisbahaDone(cur, head); return; }
-    var showTr = state.settings.mbTr !== false;
-    var chips = cur.w.map(function (id) {
-      var w = BY_ID[id];
-      return '<button class="pill mb-chip" data-word="' + id + '"><span class="ar" lang="ar">' + ar(w.ar) + '</span> ' + esc(w.en.split(/[,;(]/)[0].trim()) + '</button>';
-    }).join('');
-    var beads = '';
+    if (M.count >= 10) { renderMisbahaDone(cur); return; }
+    var t = mbToday(), beads = '';
     for (var n = 0; n < 10; n++) beads += '<span class="mb-bead" data-n="' + n + '"></span>';
 
-    view.innerHTML = '<div class="mb">' + head +
-      '<section class="card mb-card">' +
-        '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div>' +
-        (showTr ? '<div class="mb-tr">' + esc(cur.tr) + '</div>' : '') +
-        '<div class="mb-row"><span class="mb-en">' + esc(cur.en) + '</span>' +
-          '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button></div>' +
-        '<div class="mb-words">' + chips +
-          '<button class="mb-trtoggle" id="mb-trt" aria-pressed="' + showTr + '">' + (showTr ? 'Hide' : 'Show') + ' transliteration</button></div>' +
-      '</section>' +
-      '<div class="mb-string" id="mb-string" role="button" tabindex="0" aria-label="Swipe one bead down">' +
-        '<div class="mb-strand"><span class="mb-cord"></span><div class="mb-beads" id="mb-beads">' + beads + '</div>' +
+    view.innerHTML = '<div class="mb">' + mbCardHTML(cur, false) +
+      '<div class="mb-string" id="mb-string">' +
+        '<div class="mb-strand" id="mb-strand" role="button" tabindex="0" aria-label="Swipe one bead down"><span class="mb-cord"></span><div class="mb-beads" id="mb-beads">' + beads + '</div>' +
           '<span class="mb-ball" style="background:' + c[1] + '"></span></div>' +
         '<div class="mb-left"><span class="mb-hint-title" id="mb-ht"></span><span class="small muted" id="mb-hint"></span></div>' +
-        '<div class="mb-right"><span class="mb-count" id="mb-count"></span><span class="ar muted" id="mb-count-ar" lang="ar"></span></div>' +
+        '<div class="mb-right"><span class="mb-count" id="mb-count"></span><span class="ar muted" id="mb-count-ar" lang="ar"></span>' +
+          '<span class="small muted mb-today">Today ' + t.s + ' · ' + t.r + ' reps</span></div>' +
       '</div>' +
-      '<div class="mb-foot small muted"><span>' + unlocked + ' of ' + MB.length + ' sentences unlocked by the words you know</span>' +
-        '<label>Beads <select id="mb-color">' + opt('amber', 'Amber', state.settings.beadColor || 'amber') + opt('ink', 'Ink', state.settings.beadColor || 'amber') + opt('olive', 'Olive', state.settings.beadColor || 'amber') + '</select></label></div>' +
     '</div>';
 
-    mbLayout();
-    var str = $('#mb-string'), wrap = $('#mb-beads'), drag = null;
+    mbFit();
+    var str = $('#mb-strand'), wrap = $('#mb-beads'), drag = null;
     str.addEventListener('pointerdown', function (e) {
       if (M.count >= 10) return;
       drag = { y: e.clientY, t: Date.now(), dy: 0 };
@@ -874,9 +906,7 @@
     }
     str.addEventListener('pointerup', end);
     str.addEventListener('pointercancel', end);
-    $('#mb-trt').addEventListener('click', function () { state.settings.mbTr = !showTr; save(); viewMisbaha(); });
-    $('#mb-color').addEventListener('change', function (e) { state.settings.beadColor = e.target.value; save(); viewMisbaha(); });
-    $all('.mb-chip').forEach(function (b) { b.addEventListener('click', function () { openWord(BY_ID[b.getAttribute('data-word')]); }); });
+    mbBindCard();
   }
 
   function mbLayout() {
@@ -892,7 +922,10 @@
     $('#mb-count-ar').textContent = toArDigits(count) + ' مِن ١٠';
     $('#mb-ht').innerHTML = fin ? '<span class="ar" lang="ar" style="font-size:22px">' + ar('مَا شَاءَ اللّٰه!') + '</span>' : (10 - count) + ' to go';
     $('#mb-hint').textContent = fin ? 'Ten times. On to the next one.' : 'Say it out loud, then swipe one bead down.';
-    $('#mb-string').setAttribute('aria-label', fin ? 'All ten beads done' : 'Swipe one bead down — ' + count + ' of 10 done');
+    $('#mb-strand').setAttribute('aria-label', fin ? 'All ten beads done' : 'Swipe one bead down — ' + count + ' of 10 done');
+  }
+  function mbDoneLayout() {
+    $all('.mb-bead.fin').forEach(function (el, j) { el.style.top = (mbB() + 92 + j * 34) + 'px'; });
   }
 
   function mbAdvance(dy) {
@@ -920,20 +953,15 @@
   }
 
   // The completed page: the sentence you practised, Next on top, the full string, today's totals.
-  function renderMisbahaDone(cur, head) {
+  function renderMisbahaDone(cur) {
     var c = mbColors(), t = mbToday(), beads = '';
-    for (var j = 0; j < 10; j++) beads += '<span class="mb-bead" style="top:' + (268 + j * 34) + 'px;background:' + c[0] + ';border-color:' + c[0] + '"></span>';
-    view.innerHTML = '<div class="mb">' + head +
-      '<section class="card mb-card mb-card-done">' +
-        '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div>' +
-        '<div class="mb-row"><span class="mb-en">' + esc(cur.en) + '</span>' +
-          '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button></div>' +
-      '</section>' +
+    for (var j = 0; j < 10; j++) beads += '<span class="mb-bead fin" style="background:' + c[0] + ';border-color:' + c[0] + '"></span>';
+    view.innerHTML = '<div class="mb">' + mbCardHTML(cur, true) +
       '<div class="mb-done-actions">' +
-        '<button class="btn primary big block" id="mb-next">Next sentence</button>' +
-        '<a class="btn block" href="#/dashboard">Done for today</a>' +
+        '<button class="btn primary big" id="mb-next">Next sentence</button>' +
+        '<a class="btn big" href="#/dashboard">Done for today</a>' +
       '</div>' +
-      '<div class="mb-string mb-string-done" aria-label="All ten beads done">' +
+      '<div class="mb-string mb-string-done" id="mb-string" aria-label="All ten beads done">' +
         '<div class="mb-strand"><span class="mb-cord"></span><div class="mb-beads">' + beads + '</div>' +
           '<span class="mb-ball" style="background:' + c[1] + '"></span></div>' +
         '<div class="mb-left"><span class="ar mb-done-title" lang="ar">' + ar('مَا شَاءَ اللّٰه!') + '</span><span class="small muted">You said it ten times.</span></div>' +
@@ -943,6 +971,8 @@
         '</div>' +
       '</div>' +
     '</div>';
+    mbFit();
+    mbBindCard();
     $('#mb-next').addEventListener('click', mbNext);
     $('#mb-next').focus({ preventScroll: true });
   }
@@ -956,7 +986,7 @@
   }
   document.addEventListener('keydown', function (e) {
     if (route !== 'misbaha' || e.target.matches('input, select, textarea, button') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (!$('#mb-string')) return;
+    if (!$('.mb')) return;
     if (state.misbaha.count >= 10) { if (e.key === 'Enter' || e.code === 'Space') { e.preventDefault(); mbNext(); } return; }
     if (e.code === 'Space' || e.key === 'ArrowDown') { e.preventDefault(); mbAdvance(0); }
     else if (e.key === 'p' || e.key === 'P') { var x = MB_BY_AR[state.misbaha.cur]; if (x) speak(x.ar); }
@@ -986,7 +1016,6 @@
     if (!arVoice) pickVoice();
     var st = state.settings;
     view.innerHTML = '<div class="narrow stack settings">' +
-      '<h1 class="greet" style="margin:0"><span>Settings</span><span class="ar" lang="ar">' + ar('الْإِعْدَادَات') + '</span></h1>' +
 
       '<section class="panel"><h2>Diacritics</h2>' +
         '<div class="field"><label for="s-h">Show diacritics</label><input type="checkbox" class="switch" id="s-h"' + (st.showH ? ' checked' : '') + '></div>' +
@@ -1023,7 +1052,7 @@
 
       '<section class="panel"><h2>About</h2>' +
         '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'your device’s default Arabic voice (the browser doesn’t name it)') + '. <button class="btn" id="test-voice" style="min-height:36px;margin-left:6px">' + speakerIcon() + ' Test</button></p>' +
-        '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences</p>' +
+        '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences (' + MB.filter(mbEligible).length + ' unlocked by the words you know)</p>' +
       '</section>' +
     '</div>';
 
@@ -1074,8 +1103,9 @@
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
     return '<section class="panel lv-panel">' +
-      '<div><h2 style="margin:0 0 4px">Conversation lessons</h2>' +
-      '<div class="muted small">' + done + ' of ' + LESSONS.length + ' done' + (nx ? ' · next: Lesson ' + nx.n + ', ' + esc(nx.title) : ' · all done!') + '</div></div>' +
+      '<div style="flex:1 1 260px"><h2 style="margin:0 0 4px">Conversation lessons</h2>' +
+      '<div class="muted small">' + done + ' of ' + LESSONS.length + ' done' + (nx ? ' · next: Lesson ' + nx.n + ', ' + esc(nx.title) : ' · all done!') + '</div>' +
+      '<div class="bar" style="margin-top:10px" role="img" aria-label="' + done + ' of ' + LESSONS.length + ' lessons done"><div style="width:' + (done / LESSONS.length * 100) + '%"></div></div></div>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
         (nx ? '<a class="btn primary" href="#/lesson?id=' + nx.id + '">' + (lessonStatus(nx) === 'open' ? 'Continue' : 'Start') + ' Lesson ' + nx.n + '</a>' : '') +
         '<a class="btn" href="#/lessons">All lessons</a></div>' +
@@ -1086,9 +1116,7 @@
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
     view.innerHTML = '<div class="stack" style="gap:28px">' +
-      '<div class="hello"><div><div class="muted small">Beginner · conversation</div>' +
-        '<h1 class="greet"><span>Lessons</span><span class="ar" lang="ar">' + ar('دُرُوس') + '</span></h1>' +
-        '<div class="muted small">Short dialogues starring you. A lesson’s new words join your flashcards and the Words page as soon as you open it.</div></div>' +
+      '<div class="hello"><div><div class="muted small" style="max-width:520px">Beginner conversation. Short dialogues starring you. A lesson’s new words join your flashcards and the Words page as soon as you open it.</div></div>' +
         (nx ? '<a class="btn primary big" href="#/lesson?id=' + nx.id + '">' + (lessonStatus(nx) === 'open' ? 'Continue' : 'Start') + ' Lesson ' + nx.n + '</a>' : '') + '</div>' +
       '<div><div class="small muted" style="margin-bottom:6px">' + done + ' of ' + LESSONS.length + ' lessons done</div>' +
         '<div class="bar" role="img" aria-label="' + done + ' of ' + LESSONS.length + ' lessons done"><div style="width:' + (done / LESSONS.length * 100) + '%"></div></div></div>' +
@@ -1530,7 +1558,6 @@
       return;
     }
     view.innerHTML = '<div class="stack">' +
-      '<h1 class="greet" style="margin:0"><span>Words</span><span class="ar" lang="ar">' + ar('الْكَلِمَات') + '</span></h1>' +
       '<input class="search" id="q" type="search" placeholder="Search in English, French, Spanish, Arabic or transliteration" aria-label="Search words" value="' + esc(wordQuery) + '">' +
       '<div id="wbody" class="stack"></div></div>';
     $('#q').addEventListener('input', function (e) { wordQuery = e.target.value; renderWords(); });
@@ -1607,6 +1634,9 @@
 
   // ─────────────────────────── Router ───────────────────────────
   var view = $('#view');
+  // small section title shown at the top right (the home page has the greeting instead)
+  var PAGE_TITLES = { study: ['Flashcards', 'بِطَاقَات'], words: ['Words', 'كَلِمَات'], lessons: ['Lessons', 'دُرُوس'],
+    misbaha: ['Misbaha', 'مِسْبَحَة'], settings: ['Settings', 'إِعْدَادَات'] };
   var route = 'dashboard';
   function currentParams() {
     var hash = location.hash.replace(/^#\/?/, '');
@@ -1633,6 +1663,9 @@
     route = name;
     var navName = name === 'word' ? 'words' : name === 'lesson' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
+    var pt = PAGE_TITLES[navName];
+    $('#page-title').innerHTML = pt ? '<span>' + pt[0] + '</span><span class="ar" lang="ar" data-ar="' + pt[1] + '">' + ar(pt[1]) + '</span>' : '';
+    document.body.classList.toggle('on-misbaha', name === 'misbaha');
     if (name === 'study') viewStudy(currentParams());
     else if (name === 'words') viewWords(currentParams());
     else if (name === 'word') viewWord(currentParams());

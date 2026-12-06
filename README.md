@@ -18,7 +18,8 @@ when you sign in under Settings → Account & sync. You can also still open `ind
 Settings (gear icon): diacritics on/off and colour, card direction, new words per day, bead colour,
 account & sync, backup, and install help.
 
-- **Dashboard**: words learned, cards due today, streak, accuracy, progress per theme, trickiest words, settings and backup.
+- **Home**: your progress: the city, words learned / encountered, day streak (and best), all-time reviews,
+  your vocabulary by mastery level, a 12-week activity grid, trickiest words and lesson progress.
 - **Flashcards**: spaced-repetition flashcards that mix Arabic → English and English → Arabic.
   A new word is first shown Arabic → English; once you pass it, the English → Arabic card joins the deck.
   Rate each card *Again / Hard / Good / Easy* and the app schedules the next review.
@@ -33,6 +34,8 @@ account & sync, backup, and install help.
   and they are introduced before other new words.
 - **Misbaha**: a hanging string of 10 beads around a big centre bead. You get a full sentence built only from words
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
+  The screen fits without scrolling; the sentence card folds down to just the Arabic (tap “Transliteration, meaning & words” to open it).
+  Only the bead strand catches swipes, so the rest of the page scrolls normally. Bead colour is under Settings.
   The next sentence comes only after the tenth bead. Sentences live in `js/misbaha.js`, each tagged with the words it uses,
   so more unlock as your vocabulary grows.
 - **Levantine**: switched off for now (focus on standard Arabic). The sentences stay in `js/levantine.js` and earlier progress is kept.
