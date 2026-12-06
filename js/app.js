@@ -794,7 +794,7 @@
     var least = cand.filter(function (x) { return (state.misbaha.done[x.ar] || 0) === min; });
     return least[Math.floor(Math.random() * least.length)];
   }
-  function mbBeadTop(n, count) { return n < count ? 288 + (count - 1 - n) * 34 : 162 - (n - count) * 34; }
+  function mbBeadTop(n, count) { return n < count ? 268 + (count - 1 - n) * 34 : 142 - (n - count) * 34; }
   function toArDigits(n) { return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; }); }
 
   function misbahaDashboardHTML() {
@@ -824,6 +824,8 @@
         '<a class="btn primary" href="#/study">Study flashcards</a></section></div>';
       return;
     }
+    if (M.count >= 10) { renderMisbahaDone(cur, head); return; }
+    var showTr = state.settings.mbTr !== false;
     var chips = cur.w.map(function (id) {
       var w = BY_ID[id];
       return '<button class="pill mb-chip" data-word="' + id + '"><span class="ar" lang="ar">' + ar(w.ar) + '</span> ' + esc(w.en.split(/[,;(]/)[0].trim()) + '</button>';
@@ -834,10 +836,11 @@
     view.innerHTML = '<div class="mb">' + head +
       '<section class="card mb-card">' +
         '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div>' +
-        '<div class="translit">' + esc(cur.tr) + '</div>' +
+        (showTr ? '<div class="mb-tr">' + esc(cur.tr) + '</div>' : '') +
         '<div class="mb-row"><span class="mb-en">' + esc(cur.en) + '</span>' +
           '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button></div>' +
-        '<div class="mb-words">' + chips + '</div>' +
+        '<div class="mb-words">' + chips +
+          '<button class="mb-trtoggle" id="mb-trt" aria-pressed="' + showTr + '">' + (showTr ? 'Hide' : 'Show') + ' transliteration</button></div>' +
       '</section>' +
       '<div class="mb-string" id="mb-string" role="button" tabindex="0" aria-label="Swipe one bead down">' +
         '<div class="mb-strand"><span class="mb-cord"></span><div class="mb-beads" id="mb-beads">' + beads + '</div>' +
@@ -845,7 +848,6 @@
         '<div class="mb-left"><span class="mb-hint-title" id="mb-ht"></span><span class="small muted" id="mb-hint"></span></div>' +
         '<div class="mb-right"><span class="mb-count" id="mb-count"></span><span class="ar muted" id="mb-count-ar" lang="ar"></span></div>' +
       '</div>' +
-      '<button class="btn primary big block" id="mb-next" hidden>Next sentence</button>' +
       '<div class="mb-foot small muted"><span>' + unlocked + ' of ' + MB.length + ' sentences unlocked by the words you know</span>' +
         '<label>Beads <select id="mb-color">' + opt('amber', 'Amber', state.settings.beadColor || 'amber') + opt('ink', 'Ink', state.settings.beadColor || 'amber') + opt('olive', 'Olive', state.settings.beadColor || 'amber') + '</select></label></div>' +
     '</div>';
@@ -872,7 +874,7 @@
     }
     str.addEventListener('pointerup', end);
     str.addEventListener('pointercancel', end);
-    $('#mb-next').addEventListener('click', mbNext);
+    $('#mb-trt').addEventListener('click', function () { state.settings.mbTr = !showTr; save(); viewMisbaha(); });
     $('#mb-color').addEventListener('change', function (e) { state.settings.beadColor = e.target.value; save(); viewMisbaha(); });
     $all('.mb-chip').forEach(function (b) { b.addEventListener('click', function () { openWord(BY_ID[b.getAttribute('data-word')]); }); });
   }
@@ -890,7 +892,6 @@
     $('#mb-count-ar').textContent = toArDigits(count) + ' مِن ١٠';
     $('#mb-ht').innerHTML = fin ? '<span class="ar" lang="ar" style="font-size:22px">' + ar('مَا شَاءَ اللّٰه!') + '</span>' : (10 - count) + ' to go';
     $('#mb-hint').textContent = fin ? 'Ten times. On to the next one.' : 'Say it out loud, then swipe one bead down.';
-    $('#mb-next').hidden = !fin;
     $('#mb-string').setAttribute('aria-label', fin ? 'All ten beads done' : 'Swipe one bead down — ' + count + ' of 10 done');
   }
 
@@ -915,6 +916,35 @@
     mbLayout();
     if (navigator.vibrate) { try { navigator.vibrate(M.count >= 10 ? [15, 60, 15] : 12); } catch (e) {} }
     save();
+    if (M.count >= 10) setTimeout(function () { if (route === 'misbaha') viewMisbaha(); }, 700);
+  }
+
+  // The completed page: the sentence you practised, Next on top, the full string, today's totals.
+  function renderMisbahaDone(cur, head) {
+    var c = mbColors(), t = mbToday(), beads = '';
+    for (var j = 0; j < 10; j++) beads += '<span class="mb-bead" style="top:' + (268 + j * 34) + 'px;background:' + c[0] + ';border-color:' + c[0] + '"></span>';
+    view.innerHTML = '<div class="mb">' + head +
+      '<section class="card mb-card mb-card-done">' +
+        '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div>' +
+        '<div class="mb-row"><span class="mb-en">' + esc(cur.en) + '</span>' +
+          '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button></div>' +
+      '</section>' +
+      '<div class="mb-done-actions">' +
+        '<button class="btn primary big block" id="mb-next">Next sentence</button>' +
+        '<a class="btn block" href="#/dashboard">Done for today</a>' +
+      '</div>' +
+      '<div class="mb-string mb-string-done" aria-label="All ten beads done">' +
+        '<div class="mb-strand"><span class="mb-cord"></span><div class="mb-beads">' + beads + '</div>' +
+          '<span class="mb-ball" style="background:' + c[1] + '"></span></div>' +
+        '<div class="mb-left"><span class="ar mb-done-title" lang="ar">' + ar('مَا شَاءَ اللّٰه!') + '</span><span class="small muted">You said it ten times.</span></div>' +
+        '<div class="mb-right mb-stats">' +
+          '<span><span class="small muted">Today</span><strong>' + t.s + ' sentence' + (t.s === 1 ? '' : 's') + '</strong></span>' +
+          '<span><span class="small muted">Repetitions</span><strong>' + t.r + '</strong></span>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+    $('#mb-next').addEventListener('click', mbNext);
+    $('#mb-next').focus({ preventScroll: true });
   }
   function mbNext() {
     var p = mbPick();
@@ -927,8 +957,8 @@
   document.addEventListener('keydown', function (e) {
     if (route !== 'misbaha' || e.target.matches('input, select, textarea, button') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!$('#mb-string')) return;
+    if (state.misbaha.count >= 10) { if (e.key === 'Enter' || e.code === 'Space') { e.preventDefault(); mbNext(); } return; }
     if (e.code === 'Space' || e.key === 'ArrowDown') { e.preventDefault(); mbAdvance(0); }
-    else if (e.key === 'Enter' && state.misbaha.count >= 10) { e.preventDefault(); mbNext(); }
     else if (e.key === 'p' || e.key === 'P') { var x = MB_BY_AR[state.misbaha.cur]; if (x) speak(x.ar); }
   });
 

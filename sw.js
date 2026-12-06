@@ -2,7 +2,7 @@
    App files: network first (so updates arrive as soon as you're online), cache as fallback.
    Fonts and the sync library from other sites: cache first.
    Sync requests to Supabase are never cached. */
-var CACHE = 'arabic-v3';
+var CACHE = 'arabic-v4';
 var SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/words.js', 'js/cognates.js', 'js/countries.js', 'js/lessons.js', 'js/misbaha.js',
