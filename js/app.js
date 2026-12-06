@@ -234,17 +234,24 @@
     pickVoice();
     speechSynthesis.onvoiceschanged = pickVoice;
   }
+  // Build one utterance. If the browser lists an Arabic voice we use it; if not (Android Chrome often lists
+  // none even when the phone has one), we just ask for Arabic and let the phone's speech engine pick its voice.
+  function makeUtterance(text, voice) {
+    var u = new SpeechSynthesisUtterance(text);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = 'ar-SA'; }
+    u.rate = 0.85;
+    u.onerror = function (e) {
+      if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
+      toast('Your phone couldn’t read Arabic. Check Settings → Text-to-speech: preferred engine = Google, with the Arabic voice downloaded.');
+    };
+    return u;
+  }
   function speak(text, kind) {
     if (!('speechSynthesis' in window)) { toast('This browser has no speech support.'); return; }
     if (!arVoice) pickVoice();
     var voice = kind === 'lv' ? lvVoice : arVoice;
-    if (!voice) { toast('No Arabic voice found on this device. Install one in your system’s speech settings.'); return; }
     speechSynthesis.cancel();
-    var u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.lang = voice.lang;
-    u.rate = 0.85;
-    speechSynthesis.speak(u);
+    speechSynthesis.speak(makeUtterance(text, voice));
   }
 
   // ─────────────────────────── Spaced repetition ───────────────────────────
@@ -990,7 +997,7 @@
       '<section class="panel"><h2>Install the app</h2>' + installHTML() + '</section>' +
 
       '<section class="panel"><h2>About</h2>' +
-        '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'no Arabic voice found on this device — add one in your system’s speech settings') + '.</p>' +
+        '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'your device’s default Arabic voice (the browser doesn’t name it)') + '. <button class="btn" id="test-voice" style="min-height:36px;margin-left:6px">' + speakerIcon() + ' Test</button></p>' +
         '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences · ' + LV.length + ' Levantine sentences</p>' +
       '</section>' +
     '</div>';
@@ -1007,6 +1014,7 @@
     $('#export').addEventListener('click', exportData);
     $('#import').addEventListener('click', function () { $('#import-file').click(); });
     $('#import-file').addEventListener('change', importData);
+    $('#test-voice').addEventListener('click', function () { speak('مَرْحَبًا يَا أنطوان، كَيْفَ حَالُكَ؟'); });
     var ib = $('#do-install');
     if (ib) ib.addEventListener('click', function () {
       if (!installPrompt) return;
@@ -1033,13 +1041,8 @@
   }
   function speakLines(items) {
     if (!('speechSynthesis' in window)) { toast('This browser has no speech support.'); return; }
-    if (!lineVoice('A')) { toast('No Arabic voice found on this device. Install one in your system’s speech settings.'); return; }
     speechSynthesis.cancel();
-    items.forEach(function (it) {
-      var v = lineVoice(it.who), u = new SpeechSynthesisUtterance(it.text);
-      u.voice = v; u.lang = v.lang; u.rate = 0.85;
-      speechSynthesis.speak(u);
-    });
+    items.forEach(function (it) { speechSynthesis.speak(makeUtterance(it.text, lineVoice(it.who))); });
   }
 
   function lessonsDashboardHTML() {
