@@ -301,7 +301,8 @@
   })();
 
   // Words from a conversation lesson join the deck (themes, Words page, flashcards) when the lesson is opened.
-  function isAvailable(w) { return !w.lesson || !!state.lessons.opened[w.lesson]; }
+  // Numbers (w.always) are part of the vocabulary from the start, even the ones a lesson also teaches.
+  function isAvailable(w) { return w.always || !w.lesson || !!state.lessons.opened[w.lesson]; }
   function availWords() { return WORDS.filter(isAvailable); }
   // New-word order: words from opened lessons first (lesson by lesson), then the rest of the deck.
   function newOrder() {
@@ -309,7 +310,9 @@
     (window.LESSONS || []).forEach(function (l) {
       if (state.lessons.opened[l.id]) l.words.forEach(function (x) { if (BY_ID[x.id]) first.push(BY_ID[x.id]); });
     });
-    return first.concat(NEW_ORDER.filter(function (w) { return !w.lesson; }));
+    var seen = {};
+    first.forEach(function (w) { seen[w.id] = 1; });
+    return first.concat(NEW_ORDER.filter(function (w) { return (!w.lesson || w.always) && !seen[w.id]; }));
   }
 
   function wordStatus(w) {
@@ -1139,7 +1142,8 @@
     if (!state.lessons.opened[l.id]) {
       state.lessons.opened[l.id] = Date.now();
       save();
-      toast(l.words.length + ' new words added to your flashcards and the Words page.');
+      var added = l.words.filter(function (x) { return !(BY_ID[x.id] && BY_ID[x.id].always); }).length;
+      if (added) toast(added + ' new words added to your flashcards and the Words page.');
     }
     renderLesson(l);
   }
@@ -1535,7 +1539,8 @@
   }
   function wordTile(w) {
     var lv = wordLevel(w);
-    return '<a class="wtile m' + lv + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
+    var len = strip(w.ar).length;
+    return '<a class="wtile m' + lv + (len > 10 ? ' xlong' : len > 7 || / /.test(w.ar) ? ' long' : '') + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
       '<span class="ar" lang="ar">' + ar(w.ar) + '</span></a>';
   }
   function themeWords(id) { return availWords().filter(function (w) { return w.theme === id; }); }
