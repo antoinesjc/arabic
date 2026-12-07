@@ -198,6 +198,80 @@
     }).join('');
   }
 
+  // ── Silent endings ──
+  // Before a pause (end of a sentence, a comma) Arabic drops the final short vowel or -un/-in/-an:
+  // الْبَيْتِ. → al-bayt, مُعَلِّمَةٌ. → muʿallima, شُكْرًا → shukrā. These are greyed out (Arabic mark and
+  // transliteration), and the browser voice is given the paused form so it says what you should say.
+  var SIL_SKIP = { 'هو': 1, 'هي': 1, 'أنت': 1, 'نحن': 1 }; // short words that keep their vowel
+  var PAUSE_RE = /([ء-يـً-ْٰ]+)(?=\s*(?:[.!?؟،,:…؛»"”)]|$))/g;
+  // One entry per word before a pause: { letterAt, markAt, len, kind } for its silent ending,
+  // or { kind: null } when it has none, so the list lines up word for word with the transliteration.
+  function pauseWords(text) {
+    var out = [], m;
+    PAUSE_RE.lastIndex = 0;
+    while ((m = PAUSE_RE.exec(text))) {
+      var w = m[1], at = m.index;
+      if (SIL_SKIP[strip(w).replace(/^[وف]/, '')]) { out.push({ kind: null }); continue; }
+      // the ending: a short vowel or tanwin on the last letter; an alif may follow only tanwin -an (شُكْرًا)
+      var t = /([ء-يـٰ])([ّْ]?)(?:(ً)(ّ?)[اى]?|([ٌ-ِ])(ّ?))$/.exec(w);
+      if (!t) { out.push({ kind: null }); continue; }
+      var letter = t[1], vowel = t[3] || t[5], shadda = t[3] ? t[4] : t[6];
+      var ta = letter === 'ة';
+      var kind = vowel === 'ً' ? (ta ? 'ta-n' : 'an') : /[ٌٍ]/.test(vowel) ? (ta ? 'ta-n' : 'n') : (ta ? 'ta' : 'v');
+      var letterAt = at + t.index;                    // the letter carrying the ending
+      var markAt = letterAt + 1 + t[2].length;        // the vowel mark itself
+      out.push({ letterAt: letterAt, markAt: markAt, len: 1 + shadda.length, kind: kind });
+    }
+    return out;
+  }
+  function silentSpots(text) { return pauseWords(text).filter(function (x) { return x.kind; }); }
+  // Sentence with coloured diacritics and the silent endings in grey.
+  function arS(text) {
+    if (!state.settings.showH || state.settings.silent === false) return ar(text);
+    var spots = silentSpots(text);
+    if (!spots.length) return ar(text);
+    // colour layer: wrap letter + its marks in a grey span (browsers colour a mark like its letter)
+    var html = '', pos = 0;
+    spots.forEach(function (sp) {
+      var end = sp.markAt + sp.len;
+      html += esc(text.slice(pos, sp.letterAt)) + '<span class="sil">' + esc(text.slice(sp.letterAt, end)) + '</span>';
+      pos = end;
+    });
+    html += esc(text.slice(pos));
+    return '<span class="arx">' + html + '<span class="arx-top" aria-hidden="true">' + esc(strip(text)) + '</span></span>';
+  }
+  // Transliteration with the same endings in grey, matched word for word with the Arabic.
+  function trS(tr, arText) {
+    if (state.settings.silent === false) return esc(tr);
+    var kinds = pauseWords(arText).map(function (x) { return x.kind; });
+    var words = [], re = /([^\s.!?,:;…"”»)]+)(?=\s*(?:[.!?,:;…"”»)]|$))/g, m;
+    while ((m = re.exec(tr))) words.push({ at: m.index, w: m[1] });
+    if (words.length !== kinds.length) return esc(tr); // can't line them up safely: leave as is
+    var cuts = [];
+    for (var i = 0; i < kinds.length; i++) {
+      var k = kinds[i], x = words[i], mm;
+      if (!k) continue;
+      var pat = k === 'ta-n' ? /t[aiu]n$/ : k === 'ta' ? /t[aiu]$/ : k === 'an' ? /(?<=a)n$/ : k === 'n' ? /[iu]n$/ : /[aiu]$/;
+      mm = pat.exec(x.w);
+      if (mm) cuts.push({ start: x.at + mm.index, end: x.at + x.w.length });
+    }
+    cuts.sort(function (a, b) { return a.start - b.start; });
+    var out = '', pos = 0;
+    cuts.forEach(function (c) { out += esc(tr.slice(pos, c.start)) + '<span class="sil">' + esc(tr.slice(c.start, c.end)) + '</span>'; pos = c.end; });
+    return out + esc(tr.slice(pos));
+  }
+  // What the voice should read: the same sentence in its paused form.
+  function pausal(text) {
+    var spots = silentSpots(text);
+    for (var i = spots.length - 1; i >= 0; i--) {
+      var sp = spots[i];
+      // drop the vowel/tanwin (keep a shadda that follows it)
+      var tail = text.slice(sp.markAt + 1, sp.markAt + sp.len);
+      text = text.slice(0, sp.markAt) + tail + text.slice(sp.markAt + sp.len);
+    }
+    return text;
+  }
+
   function dayKey(t) {
     var d = new Date(t == null ? Date.now() : t);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -238,7 +312,7 @@
   // Build one utterance. If the browser lists an Arabic voice we use it; if not (Android Chrome often lists
   // none even when the phone has one), we just ask for Arabic and let the phone's speech engine pick its voice.
   function makeUtterance(text, voice) {
-    var u = new SpeechSynthesisUtterance(text);
+    var u = new SpeechSynthesisUtterance(pausal(text));
     if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = 'ar-SA'; }
     u.rate = 0.85;
     u.onerror = function (e) {
@@ -428,9 +502,9 @@
       '<div class="divider"></div>' +
       '<div class="stack" style="gap:10px">' +
         '<div class="label">Sample sentence</div>' +
-        '<div class="ar sentence-ar" lang="ar">' + ar(w.s.ar) + '</div>' +
+        '<div class="ar sentence-ar" lang="ar">' + arS(w.s.ar) + '</div>' +
         '<div><button class="btn icon-btn" data-speak="' + esc(w.s.ar) + '" aria-label="Play sentence">' + speakerIcon() + ' Listen to the sentence</button></div>' +
-        '<div class="sentence-tr">' + esc(w.s.tr) + '</div>' +
+        '<div class="sentence-tr">' + trS(w.s.tr, w.s.ar) + '</div>' +
         '<div class="sentence-en">' + esc(w.s.en) + '</div>' +
       '</div>' +
       '<div class="stack" style="gap:10px">' +
@@ -849,8 +923,8 @@
     return '<section class="card mb-card' + (open ? '' : ' closed') + (done ? ' mb-card-done' : '') + '">' +
       '<div class="mb-row mb-top">' +
         '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button>' +
-        '<div class="ar mb-sentence" lang="ar">' + ar(cur.ar) + '</div></div>' +
-      (open ? '<div class="mb-tr">' + esc(cur.tr) + '</div><div class="mb-en">' + esc(cur.en) + '</div><div class="mb-words">' + chips + '</div>' : '') +
+        '<div class="ar mb-sentence" lang="ar">' + arS(cur.ar) + '</div></div>' +
+      (open ? '<div class="mb-tr">' + trS(cur.tr, cur.ar) + '</div><div class="mb-en">' + esc(cur.en) + '</div><div class="mb-words">' + chips + '</div>' : '') +
       '<button class="mb-trtoggle" id="mb-open" aria-expanded="' + open + '">' + (open ? 'Hide details ▴' : 'Transliteration, meaning & words ▾') + '</button>' +
     '</section>';
   }
@@ -1027,6 +1101,8 @@
             return '<button class="swatch" data-color="' + c.id + '" aria-label="' + c.name + '" aria-pressed="' + (c.id === st.color) + '"><span style="background:' + c.hex + '"></span></button>';
           }).join('') + '</div></div>' +
         '<div class="set-preview ar" lang="ar">' + ar('أَهْلًا وَسَهْلًا يَا أنطوان') + '</div>' +
+        '<div class="field"><label for="s-sil">Grey out endings you don’t pronounce<span class="muted small" style="display:block;font-weight:400">The last vowel or -un/-in/-an before a pause (end of a sentence, a comma)</span></label><input type="checkbox" class="switch" id="s-sil"' + (st.silent !== false ? ' checked' : '') + '></div>' +
+        '<div class="set-preview"><div class="ar" lang="ar">' + arS('هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div><div class="sentence-tr" style="text-align:left">' + trS('hādhihi l-marʾatu muʿallimatun.', 'هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div></div>' +
       '</section>' +
 
       '<section class="panel"><h2>Flashcards</h2>' +
@@ -1060,6 +1136,7 @@
     '</div>';
 
     $('#s-h').addEventListener('change', function (e) { st.showH = e.target.checked; save(); renderControls(); viewSettings(); });
+    $('#s-sil').addEventListener('change', function (e) { st.silent = e.target.checked; save(); viewSettings(); });
     $('#s-sw').addEventListener('click', function (e) {
       var b = e.target.closest('[data-color]'); if (!b) return;
       st.color = b.getAttribute('data-color'); save(); renderControls(); viewSettings();
@@ -1164,8 +1241,8 @@
         (hidden
           ? '<div class="dl-prompt"><span class="label">Your turn — say it in Arabic</span><div class="dl-prompt-en">' + esc(ln.en) + '</div>' +
             '<button class="btn" data-showline="' + i + '">Show the answer</button></div>'
-          : '<div class="ar dl-ar" lang="ar">' + ar(ln.ar) + '</div>' +
-            (U.tr ? '<div class="dl-tr">' + esc(ln.tr) + '</div>' : '') +
+          : '<div class="ar dl-ar" lang="ar">' + arS(ln.ar) + '</div>' +
+            (U.tr ? '<div class="dl-tr">' + trS(ln.tr, ln.ar) + '</div>' : '') +
             (U.en ? '<div class="dl-en">' + esc(ln.en) + '</div>' : '') +
             '<div class="dl-actions"><button class="btn dl-listen" data-speakline="' + i + '" aria-label="Listen to this line">' + speakerIcon() + '</button>' +
             '<details class="dl-details"><summary>Breakdown</summary><div class="breakdown">' + rows + '</div></details></div>') +

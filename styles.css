@@ -502,3 +502,7 @@ a.tricky:hover .muted { color: var(--olive-dark); }
 
 .wtile.long .ar { font-size: clamp(18px, 4.6vw, 26px); white-space: nowrap; }
 .wtile.xlong .ar { font-size: clamp(15px, 3.9vw, 22px); }
+
+/* endings dropped before a pause */
+.arx .sil { color: #a9a9a9; }
+.sentence-tr .sil, .dl-tr .sil, .mb-tr .sil { color: #b4b4b4; text-decoration: line-through; text-decoration-color: #cfcfcf; text-decoration-thickness: 1px; }
