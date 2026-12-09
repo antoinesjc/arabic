@@ -198,6 +198,56 @@
     }).join('');
   }
 
+  // ── Fading diacritics ──
+  // Once a word reaches the level chosen in Settings (default: “learned”, 3+ days), it is shown without
+  // vowel marks: on its tile, on flashcards, and wherever it appears in a sentence. Tap a faded word or
+  // sentence to see the vowels again.
+  function fadeLevel() { var f = state.settings.fade; return f == null ? 3 : f; }
+  function isFaded(w) { var f = fadeLevel(); return !!f && !!w && wordLevel(w) >= f; }
+  var fadeCache = { key: null, set: null };
+  function fadedForms() {
+    var key = state.savedAt + ':' + fadeLevel() + ':' + state.settings.direction;
+    if (fadeCache.key === key) return fadeCache.set;
+    var set = {};
+    if (fadeLevel()) availWords().forEach(function (w) {
+      if (!isFaded(w)) return;
+      set[strip(w.ar)] = 1;
+      (w.forms || []).forEach(function (f) { if (/[ء-ي]/.test(f[1]) && !/\s/.test(f[1])) set[strip(f[1])] = 1; });
+    });
+    fadeCache = { key: key, set: set };
+    return set;
+  }
+  // Is this sentence word (as written, with prefixes and a pronoun ending) one of the faded words?
+  function tokenFaded(bare, set) {
+    var stems = [bare];
+    var a = bare.replace(/^[وف]/, '');
+    [a, a.replace(/^[بلك]/, '')].forEach(function (x) {
+      stems.push(x, x.replace(/^ال/, ''), x.replace(/^لل/, ''));
+    });
+    var more = [];
+    stems.forEach(function (x) {
+      var m = /^(.{2,}?)(ها|هم|هن|كم|كن|نا|ني|ه|ك|ي)$/.exec(x);
+      if (m) more.push(m[1], m[1].replace(/ت$/, 'ة'));
+    });
+    return stems.concat(more).some(function (x) { return x.length > 1 && set[x]; });
+  }
+  // Remove the marks from every faded word in a sentence. Returns null when nothing changes.
+  function fadeText(text) {
+    if (!fadeLevel()) return null;
+    var set = fadedForms(), changed = false;
+    var out = text.replace(/[ء-يـً-ْٰ]+/g, function (tok) {
+      var bare = strip(tok);
+      if (bare !== tok && tokenFaded(bare, set)) { changed = true; return bare; }
+      return tok;
+    });
+    return changed ? out : null;
+  }
+  // A single word: bare if faded (tap to see the vowels), otherwise with coloured diacritics.
+  function arW(w) {
+    if (!state.settings.showH || !isFaded(w)) return ar(w.ar);
+    return '<span class="fz" data-src="' + esc(w.ar) + '" title="Tap to see the vowels">' + esc(strip(w.ar)) + '</span>';
+  }
+
   // ── Silent endings ──
   // Before a pause (end of a sentence, a comma) Arabic drops the final short vowel or -un/-in/-an:
   // الْبَيْتِ. → al-bayt, مُعَلِّمَةٌ. → muʿallima, شُكْرًا → shukrā. These are greyed out (Arabic mark and
@@ -226,7 +276,11 @@
   }
   function silentSpots(text) { return pauseWords(text).filter(function (x) { return x.kind; }); }
   // Sentence with coloured diacritics and the silent endings in grey.
-  function arS(text) {
+  function arS(text, full) {
+    if (!full && state.settings.showH) {
+      var faded = fadeText(text);
+      if (faded) return '<span class="fz" data-src="' + esc(text) + '" data-s="1" title="Tap to see all the vowels">' + arS(faded, true) + '</span>';
+    }
     if (!state.settings.showH || state.settings.silent === false) return ar(text);
     var spots = silentSpots(text);
     if (!spots.length) return ar(text);
@@ -473,7 +527,7 @@
   }
 
   // ─────────────────────────── Shared: word details ───────────────────────────
-  function detailsHTML(w) {
+  function detailsHTML(w, vowels) {
     var pills = ['<span class="pill">' + esc(w.pos) + '</span>'];
     w.forms.forEach(function (f) {
       pills.push('<span class="pill">' + esc(f[0]) + ' <span class="ar">' + ar(f[1]) + '</span> ' + esc(f[2]) + '</span>');
@@ -488,7 +542,8 @@
 
     return '' +
       '<div class="head">' +
-        '<div class="ar word-ar" lang="ar">' + ar(w.ar) + '</div>' +
+        '<div class="ar word-ar" lang="ar">' + (vowels ? ar(w.ar) : arW(w)) + '</div>' +
+        (!vowels && isFaded(w) && state.settings.showH ? '<div class="muted small">Shown without vowels, as you’d read it in the wild. Tap it to check.</div>' : '') +
         '<div class="translit">' + esc(w.tr) + '</div>' +
         '<div class="meaning">' + esc(w.en) + '</div>' +
         '<div class="pills">' + pills.join('') + '</div>' +
@@ -569,7 +624,7 @@
       return { w: w, n: (a ? a.lapses || 0 : 0) + (e ? e.lapses || 0 : 0) };
     }).filter(function (x) { return x.n > 0; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
     var trickyHTML = tricky.length ? tricky.map(function (x) {
-      return '<a class="tricky" href="#/word?id=' + encodeURIComponent(x.w.id) + '"><span class="ar" lang="ar">' + ar(x.w.ar) + '</span><span class="muted">' + esc(x.w.en) + ' · missed ' + x.n + '×</span></a>';
+      return '<a class="tricky" href="#/word?id=' + encodeURIComponent(x.w.id) + '"><span class="ar" lang="ar">' + arW(x.w) + '</span><span class="muted">' + esc(x.w.en) + ' · missed ' + x.n + '×</span></a>';
     }).join('') : '<p class="muted small" style="margin:0">Words you forget will show up here.</p>';
 
     view.innerHTML = '' +
@@ -769,7 +824,8 @@
     if (!session.revealed) {
       if (dir === 'ar') {
         html += '<section class="card front">' +
-          '<div class="ar word-ar" lang="ar">' + ar(w.ar) + '</div>' +
+          '<div class="ar word-ar" lang="ar">' + arW(w) + '</div>' +
+          (isFaded(w) && state.settings.showH ? '<div class="muted small">No vowels: you’ve learned this one. Tap the word to check.</div>' : '') +
           (session.showTr ? '<div class="translit">' + esc(w.tr) + '</div>' : '') +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">' +
             '<button class="btn icon-btn" data-speak="' + esc(w.ar) + '" aria-label="Play pronunciation">' + speakerIcon() + ' Listen</button>' +
@@ -788,7 +844,7 @@
       html += '<button class="btn primary big block" id="reveal">Show answer</button>' +
         '<div class="keys">Space to reveal · P to listen' + (dir === 'ar' ? ' · T for transliteration' : '') + '</div>';
     } else {
-      html += '<section class="card">' + detailsHTML(w) + '</section>' +
+      html += '<section class="card">' + detailsHTML(w, true) + '</section>' +
         '<div class="stack" style="gap:10px"><div class="small muted" style="text-align:center">How well did you know it?</div>' +
         '<div class="ratings">' +
           rateBtn(1, 'Again', card) + rateBtn(2, 'Hard', card) + rateBtn(3, 'Good', card) + rateBtn(4, 'Easy', card) +
@@ -918,7 +974,7 @@
     var open = state.settings.mbOpen !== false;
     var chips = cur.w.map(function (id) {
       var w = BY_ID[id];
-      return '<button class="pill mb-chip" data-word="' + id + '"><span class="ar" lang="ar">' + ar(w.ar) + '</span> ' + esc(w.en.split(/[,;(]/)[0].trim()) + '</button>';
+      return '<button class="pill mb-chip" data-word="' + id + '"><span class="ar" lang="ar">' + arW(w) + '</span> ' + esc(w.en.split(/[,;(]/)[0].trim()) + '</button>';
     }).join('');
     return '<section class="card mb-card' + (open ? '' : ' closed') + (done ? ' mb-card-done' : '') + '">' +
       '<div class="mb-row mb-top">' +
@@ -957,7 +1013,7 @@
           '<span class="mb-ball" style="background:' + c[1] + '"></span></div>' +
         '<div class="mb-left"><span class="mb-hint-title" id="mb-ht"></span><span class="small muted" id="mb-hint"></span></div>' +
         '<div class="mb-right"><span class="mb-count" id="mb-count"></span><span class="ar muted" id="mb-count-ar" lang="ar"></span>' +
-          '<span class="small muted mb-today">Today ' + t.s + ' · ' + t.r + ' reps</span></div>' +
+          '<span class="small muted mb-today">Today: ' + t.r + ' reps</span></div>' +
       '</div>' +
     '</div>';
 
@@ -1101,6 +1157,8 @@
             return '<button class="swatch" data-color="' + c.id + '" aria-label="' + c.name + '" aria-pressed="' + (c.id === st.color) + '"><span style="background:' + c.hex + '"></span></button>';
           }).join('') + '</div></div>' +
         '<div class="set-preview ar" lang="ar">' + ar('أَهْلًا وَسَهْلًا يَا أنطوان') + '</div>' +
+        '<div class="field"><label for="s-fade">Hide vowels on words you know<span class="muted small" style="display:block;font-weight:400">Real Arabic is written without them. Tap a word or sentence to see them again.</span></label>' +
+          '<select id="s-fade">' + [['0', 'Never'], ['3', 'From “Learned” (3+ days)'], ['4', 'From “Solid” (10+ days)'], ['5', 'Only “Mastered” (30+ days)']].map(function (o) { return opt(o[0], o[1], String(fadeLevel())); }).join('') + '</select></div>' +
         '<div class="field"><label for="s-sil">Grey out endings you don’t pronounce<span class="muted small" style="display:block;font-weight:400">The last vowel or -un/-in/-an before a pause (end of a sentence, a comma)</span></label><input type="checkbox" class="switch" id="s-sil"' + (st.silent !== false ? ' checked' : '') + '></div>' +
         '<div class="set-preview"><div class="ar" lang="ar">' + arS('هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div><div class="sentence-tr" style="text-align:left">' + trS('hādhihi l-marʾatu muʿallimatun.', 'هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div></div>' +
       '</section>' +
@@ -1136,6 +1194,7 @@
     '</div>';
 
     $('#s-h').addEventListener('change', function (e) { st.showH = e.target.checked; save(); renderControls(); viewSettings(); });
+    $('#s-fade').addEventListener('change', function (e) { st.fade = parseInt(e.target.value, 10); save(); viewSettings(); });
     $('#s-sil').addEventListener('change', function (e) { st.silent = e.target.checked; save(); viewSettings(); });
     $('#s-sw').addEventListener('click', function (e) {
       var b = e.target.closest('[data-color]'); if (!b) return;
@@ -1252,7 +1311,7 @@
     var words = l.words.map(function (x) {
       var w = BY_ID[x.id];
       return '<button class="witem" data-word="' + w.id + '"><span style="display:flex;align-items:center;gap:10px"><i class="dot ' + wordStatus(w) + '" aria-hidden="true"></i><span class="en">' + esc(w.en) + '</span></span>' +
-        '<span class="ar" lang="ar">' + ar(w.ar) + '</span></button>';
+        '<span class="ar" lang="ar">' + arW(w) + '</span></button>';
     }).join('');
 
     view.innerHTML = '<div class="narrow stack" style="gap:24px">' +
@@ -1618,7 +1677,7 @@
     var lv = wordLevel(w);
     var len = strip(w.ar).length;
     return '<a class="wtile m' + lv + (len > 10 ? ' xlong' : len > 7 || / /.test(w.ar) ? ' long' : '') + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
-      '<span class="ar" lang="ar">' + ar(w.ar) + '</span></a>';
+      '<span class="ar" lang="ar">' + arW(w) + '</span></a>';
   }
   function themeWords(id) { return availWords().filter(function (w) { return w.theme === id; }); }
 
@@ -1716,6 +1775,14 @@
 
   // ─────────────────────────── Router ───────────────────────────
   var view = $('#view');
+  // tap a faded word or sentence to see its vowels (tap again to hide them)
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('.fz');
+    if (!el || el.closest('a, button')) return; // inside a tile or chip the tap opens the word instead
+    var src = el.getAttribute('data-src'), on = el.classList.toggle('peek');
+    el.innerHTML = on ? (el.getAttribute('data-s') ? arS(src, true) : ar(src))
+                      : (el.getAttribute('data-s') ? arS(fadeText(src) || src, true) : esc(strip(src)));
+  }, true);
   // small section title shown at the top right (the home page has the greeting instead)
   var PAGE_TITLES = { study: ['Flashcards', 'بِطَاقَات'], words: ['Words', 'كَلِمَات'], lessons: ['Lessons', 'دُرُوس'],
     misbaha: ['Misbaha', 'مِسْبَحَة'], settings: ['Settings', 'إِعْدَادَات'] };

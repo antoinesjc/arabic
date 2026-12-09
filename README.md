@@ -46,6 +46,8 @@ account & sync, backup, and install help.
 Keyboard: `Space` reveal · `1`–`4` rate · `P` listen · `T` transliteration (Arabic → English cards).
 
 Settings: **Show diacritics** hides or shows the vowel marks everywhere; the swatches change their colour.
+**Hide vowels on words you know** (default: from “Learned”, 3+ days): a word you know is shown without diacritics on its tile,
+on flashcards and inside every sentence, as in real-world Arabic. Tap a word or sentence on its page to see the vowels; the flashcard answer always shows them.
 **Grey out endings you don’t pronounce** (on by default): in full sentences, the final short vowel or -un/-in/-an that is dropped before a pause
 (end of a sentence, a comma) is shown in grey in the Arabic and crossed out in the transliteration, and the voice reads the paused form.
 

@@ -506,3 +506,8 @@ a.tricky:hover .muted { color: var(--olive-dark); }
 /* endings dropped before a pause */
 .arx .sil { color: #a9a9a9; }
 .sentence-tr .sil, .dl-tr .sil, .mb-tr .sil { color: #b4b4b4; text-decoration: line-through; text-decoration-color: #cfcfcf; text-decoration-thickness: 1px; }
+
+/* words shown without vowels because you know them; tap to peek */
+.fz { cursor: pointer; border-radius: 6px; -webkit-tap-highlight-color: transparent; }
+.fz:hover { background: var(--olive-soft); }
+.fz.peek { background: var(--olive-soft); box-shadow: 0 0 0 3px var(--olive-soft); }
