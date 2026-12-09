@@ -242,6 +242,16 @@
     });
     return changed ? out : null;
   }
+  // “Show vowels” button: shows the vowels of every faded word or sentence in its card (or the page).
+  function vowelBtn(extra) {
+    return '<button class="btn vbtn' + (extra ? ' ' + extra : '') + '" data-vowels aria-pressed="false">' +
+      '<span class="ar" lang="ar" aria-hidden="true" style="font-size:20px;line-height:1">' + ar('حَـ') + '</span> <span class="vlabel">Show vowels</span></button>';
+  }
+  function setPeek(el, on) {
+    var src = el.getAttribute('data-src'), sent = el.getAttribute('data-s');
+    el.classList.toggle('peek', on);
+    el.innerHTML = on ? (sent ? arS(src, true) : ar(src)) : (sent ? arS(fadeText(src) || src, true) : esc(strip(src)));
+  }
   // A single word: bare if faded (tap to see the vowels), otherwise with coloured diacritics.
   function arW(w) {
     if (!state.settings.showH || !isFaded(w)) return ar(w.ar);
@@ -543,7 +553,7 @@
     return '' +
       '<div class="head">' +
         '<div class="ar word-ar" lang="ar">' + (vowels ? ar(w.ar) : arW(w)) + '</div>' +
-        (!vowels && isFaded(w) && state.settings.showH ? '<div class="muted small">Shown without vowels, as you’d read it in the wild. Tap it to check.</div>' : '') +
+        (!vowels && isFaded(w) && state.settings.showH ? '<div class="muted small">Shown without vowels, as you’d read it in the wild.</div>' : '') +
         '<div class="translit">' + esc(w.tr) + '</div>' +
         '<div class="meaning">' + esc(w.en) + '</div>' +
         '<div class="pills">' + pills.join('') + '</div>' +
@@ -552,7 +562,8 @@
           (w.cogNote ? '<p class="muted small" style="margin:0">' + esc(w.cogNote) + '</p>' : '') + '</div>' : '') +
         (w.note ? '<p class="muted small" style="margin:0">' + arMixed(w.note) + '</p>' : '') +
         (w.lesson && LESSON_BY_ID[w.lesson] ? '<a class="small" href="#/lesson?id=' + w.lesson + '">From Lesson ' + LESSON_BY_ID[w.lesson].n + ': ' + esc(LESSON_BY_ID[w.lesson].title) + '</a>' : '') +
-        '<button class="btn icon-btn" data-speak="' + esc(w.ar) + '" aria-label="Play pronunciation">' + speakerIcon() + ' Listen</button>' +
+        '<div class="head-btns"><button class="btn icon-btn" data-speak="' + esc(w.ar) + '" aria-label="Play pronunciation">' + speakerIcon() + ' Listen</button>' +
+          (state.settings.showH && ((!vowels && isFaded(w)) || fadeText(w.s.ar)) ? vowelBtn() : '') + '</div>' +
       '</div>' +
       '<div class="divider"></div>' +
       '<div class="stack" style="gap:10px">' +
@@ -825,11 +836,12 @@
       if (dir === 'ar') {
         html += '<section class="card front">' +
           '<div class="ar word-ar" lang="ar">' + arW(w) + '</div>' +
-          (isFaded(w) && state.settings.showH ? '<div class="muted small">No vowels: you’ve learned this one. Tap the word to check.</div>' : '') +
+          (isFaded(w) && state.settings.showH ? '<div class="muted small">No vowels: you’ve learned this one.</div>' : '') +
           (session.showTr ? '<div class="translit">' + esc(w.tr) + '</div>' : '') +
           '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">' +
             '<button class="btn icon-btn" data-speak="' + esc(w.ar) + '" aria-label="Play pronunciation">' + speakerIcon() + ' Listen</button>' +
             (session.showTr ? '' : '<button class="btn" id="show-tr" style="border-radius:999px">Show transliteration</button>') +
+            (isFaded(w) && state.settings.showH ? vowelBtn() : '') +
           '</div></section>';
       } else {
         var first = strip(w.ar).replace(/^ال/, '')[0];
@@ -981,7 +993,8 @@
         '<button class="btn icon-btn mb-listen" data-speak="' + esc(cur.ar) + '" aria-label="Listen to the sentence">' + speakerIcon() + '</button>' +
         '<div class="ar mb-sentence" lang="ar">' + arS(cur.ar) + '</div></div>' +
       (open ? '<div class="mb-tr">' + trS(cur.tr, cur.ar) + '</div><div class="mb-en">' + esc(cur.en) + '</div><div class="mb-words">' + chips + '</div>' : '') +
-      '<button class="mb-trtoggle" id="mb-open" aria-expanded="' + open + '">' + (open ? 'Hide details ▴' : 'Transliteration, meaning & words ▾') + '</button>' +
+      '<div class="mb-links">' + '<button class="mb-trtoggle" id="mb-open" aria-expanded="' + open + '">' + (open ? 'Hide details ▴' : 'Transliteration, meaning & words ▾') + '</button>' +
+        (state.settings.showH && fadeText(cur.ar) ? '<button class="mb-trtoggle" data-vowels aria-pressed="false"><span class="vlabel">Show vowels</span></button>' : '') + '</div>' +
     '</section>';
   }
   function mbBindCard() {
@@ -1322,6 +1335,7 @@
       '<div class="dl-tools">' +
         '<button class="btn primary" id="play-all">' + speakerIcon() + ' Listen to the dialogue</button>' +
         '<button class="btn" id="role" aria-pressed="' + U.role + '">' + (U.role ? 'Show all lines' : 'Play my part') + '</button>' +
+        (state.settings.showH && l.lines.some(function (ln) { return fadeText(ln.ar); }) ? vowelBtn() : '') +
         '<label class="toggle"><input type="checkbox" id="tg-tr"' + (U.tr ? ' checked' : '') + '> Transliteration</label>' +
         '<label class="toggle"><input type="checkbox" id="tg-en"' + (U.en ? ' checked' : '') + '> English</label>' +
       '</div>' +
@@ -1779,10 +1793,17 @@
   document.addEventListener('click', function (e) {
     var el = e.target.closest && e.target.closest('.fz');
     if (!el || el.closest('a, button')) return; // inside a tile or chip the tap opens the word instead
-    var src = el.getAttribute('data-src'), on = el.classList.toggle('peek');
-    el.innerHTML = on ? (el.getAttribute('data-s') ? arS(src, true) : ar(src))
-                      : (el.getAttribute('data-s') ? arS(fadeText(src) || src, true) : esc(strip(src)));
+    setPeek(el, !el.classList.contains('peek'));
   }, true);
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-vowels]');
+    if (!b) return;
+    var on = b.getAttribute('aria-pressed') !== 'true';
+    var scope = b.closest('.card, .mb-card') || view;
+    $all('.fz', scope).forEach(function (el) { if (!el.closest('a, button')) setPeek(el, on); });
+    b.setAttribute('aria-pressed', on);
+    b.querySelector('.vlabel').textContent = on ? 'Hide vowels' : 'Show vowels';
+  });
   // small section title shown at the top right (the home page has the greeting instead)
   var PAGE_TITLES = { study: ['Flashcards', 'بِطَاقَات'], words: ['Words', 'كَلِمَات'], lessons: ['Lessons', 'دُرُوس'],
     misbaha: ['Misbaha', 'مِسْبَحَة'], settings: ['Settings', 'إِعْدَادَات'] };

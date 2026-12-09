@@ -511,3 +511,13 @@ a.tricky:hover .muted { color: var(--olive-dark); }
 .fz { cursor: pointer; border-radius: 6px; -webkit-tap-highlight-color: transparent; }
 .fz:hover { background: var(--olive-soft); }
 .fz.peek { background: var(--olive-soft); box-shadow: 0 0 0 3px var(--olive-soft); }
+
+.vbtn { border-radius: 999px; gap: 6px; }
+.vbtn[aria-pressed="true"] { background: var(--olive-soft); border-color: var(--olive); color: var(--olive-dark); }
+.head-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.mb-btns { display: flex; flex-direction: column; gap: 6px; align-items: center; flex: none; }
+.vbtn-sm { min-height: 36px; padding: 0 10px; font-size: 12px; }
+.vbtn-sm .vlabel { display: none; }
+.vbtn-sm .ar { font-size: 18px !important; }
+.mb-links { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mb-links .mb-trtoggle[aria-pressed="true"] { text-decoration: underline; }
