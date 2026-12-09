@@ -46,8 +46,7 @@ account & sync, backup, and install help.
 Keyboard: `Space` reveal · `1`–`4` rate · `P` listen · `T` transliteration (Arabic → English cards).
 
 Settings: **Show diacritics** hides or shows the vowel marks everywhere; the swatches change their colour.
-**Grey out endings you don’t pronounce** (on by default): in full sentences, the final short vowel or -un/-in/-an that is dropped before a pause
-(end of a sentence, a comma) is shown in grey in the Arabic and crossed out in the transliteration, and the voice reads the paused form.
+**Grey out endings you don’t pronounce** (on by default): in full sentences, endings dropped in spoken MSA (the case ending on a noun with “the” or with -un/-in/-an anywhere in the sentence, except fixed -an adverbs like شُكْرًا; and any final short vowel before a pause) are shown in grey in the Arabic and crossed out in the transliteration, and the voice reads the paused form.
 
 ## Progress
 

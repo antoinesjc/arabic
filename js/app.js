@@ -199,32 +199,55 @@
   }
 
   // ── Silent endings ──
-  // Before a pause (end of a sentence, a comma) Arabic drops the final short vowel or -un/-in/-an:
-  // الْبَيْتِ. → al-bayt, مُعَلِّمَةٌ. → muʿallima, شُكْرًا → shukrā. These are greyed out (Arabic mark and
-  // transliteration), and the browser voice is given the paused form so it says what you should say.
+  // Spoken MSA drops most case endings:
+  //  • before a pause (end of a sentence, a comma): the final short vowel or -un/-in/-an on any word:
+  //    الْبَيْتِ. → al-bayt, مُعَلِّمَةٌ. → muʿallima, شُكْرًا → shukrā;
+  //  • mid-sentence: the case ending on a noun or adjective with “the” (الْكِتَابَ → l-kitāb) or with
+  //    -un/-in/-an (كِتَابٌ → kitāb), except fixed -an adverbs (شُكْرًا, جِدًّا) which stay.
+  // Verbs and words without either marker keep their vowels mid-sentence.
+  // These endings are greyed out (Arabic mark and transliteration), and the browser voice is given
+  // the spoken form so it says what you should say.
   var SIL_SKIP = { 'هو': 1, 'هي': 1, 'أنت': 1, 'نحن': 1 }; // short words that keep their vowel
-  var PAUSE_RE = /([ء-يـً-ْٰ]+)(?=\s*(?:[.!?؟،,:…؛»"”)]|$))/g;
-  // One entry per word before a pause: { letterAt, markAt, len, kind } for its silent ending,
+  // -an words that keep their ending even mid-sentence (adverbs and set phrases)
+  var AN_KEEP = {};
+  ('شكرا جدا أهلا سهلا مثلا أيضا دائما أبدا طبعا عفوا قليلا كثيرا غدا صباحا مساء ليلا نهارا حالا فورا معا ' +
+   'تقريبا أولا ثانيا ثالثا أخيرا عادة يوميا حقا فعلا مرحبا آسفا جميعا سريعا ببطء مساءً أحيانا تماما').split(' ')
+    .forEach(function (w) { AN_KEEP[w] = 1; });
+  var WORD_RE = /[ء-يـً-ْٰ]+/g;
+  var PAUSE_AFTER = /^\s*(?:[.!?؟،,:…؛»"”)]|$)/;
+  // ال as the article (with و/ف and بِ/كِ/لِ in front, or لِلـ), recognised by its vowelling so that
+  // words like بَالِغ don't count: the ل has a sukun, or the next letter has a shadda (sun letters).
+  var ART_RE = /^(?:[وف]َ)?(?:(?:[بك]ِ|لِ)?ال|لِل)(?:ْ|[ء-ي][َُِ]?ّ)/;
+  // One entry per Arabic word: { letterAt, markAt, len, kind } for its silent ending,
   // or { kind: null } when it has none, so the list lines up word for word with the transliteration.
-  function pauseWords(text) {
+  function endingWords(text) {
     var out = [], m;
-    PAUSE_RE.lastIndex = 0;
-    while ((m = PAUSE_RE.exec(text))) {
-      var w = m[1], at = m.index;
-      if (SIL_SKIP[strip(w).replace(/^[وف]/, '')]) { out.push({ kind: null }); continue; }
+    WORD_RE.lastIndex = 0;
+    while ((m = WORD_RE.exec(text))) {
+      var w = m[0], at = m.index;
+      var pause = PAUSE_AFTER.test(text.slice(at + w.length));
+      var bare = strip(w).replace(/^[وف]/, '');
+      if (SIL_SKIP[bare]) { out.push({ kind: null, pause: pause }); continue; }
       // the ending: a short vowel or tanwin on the last letter; an alif may follow only tanwin -an (شُكْرًا)
       var t = /([ء-يـٰ])([ّْ]?)(?:(ً)(ّ?)[اى]?|([ٌ-ِ])(ّ?))$/.exec(w);
-      if (!t) { out.push({ kind: null }); continue; }
+      if (!t) { out.push({ kind: null, pause: pause }); continue; }
       var letter = t[1], vowel = t[3] || t[5], shadda = t[3] ? t[4] : t[6];
+      var tanwin = /[ًٌٍ]/.test(vowel);
+      if (!pause) {
+        // mid-sentence: only case endings on nouns/adjectives we can recognise
+        var keepAn = vowel === 'ً' && (AN_KEEP[strip(w)] || AN_KEEP[bare]);
+        if (keepAn || !(tanwin || ART_RE.test(w))) { out.push({ kind: null, pause: pause }); continue; }
+      }
       var ta = letter === 'ة';
-      var kind = vowel === 'ً' ? (ta ? 'ta-n' : 'an') : /[ٌٍ]/.test(vowel) ? (ta ? 'ta-n' : 'n') : (ta ? 'ta' : 'v');
+      var kind = vowel === 'ً' ? (ta ? 'ta-n' : pause ? 'an' : 'an-mid') : tanwin ? (ta ? 'ta-n' : 'n') : (ta ? 'ta' : 'v');
       var letterAt = at + t.index;                    // the letter carrying the ending
       var markAt = letterAt + 1 + t[2].length;        // the vowel mark itself
-      out.push({ letterAt: letterAt, markAt: markAt, len: 1 + shadda.length, kind: kind });
+      out.push({ letterAt: letterAt, markAt: markAt, len: 1 + shadda.length, kind: kind, pause: pause,
+                 alif: !pause && vowel === 'ً' && /[اى]$/.test(w) });
     }
     return out;
   }
-  function silentSpots(text) { return pauseWords(text).filter(function (x) { return x.kind; }); }
+  function silentSpots(text) { return endingWords(text).filter(function (x) { return x.kind; }); }
   // Sentence with coloured diacritics and the silent endings in grey.
   function arS(text) {
     if (!state.settings.showH || state.settings.silent === false) return ar(text);
@@ -233,7 +256,7 @@
     // colour layer: wrap letter + its marks in a grey span (browsers colour a mark like its letter)
     var html = '', pos = 0;
     spots.forEach(function (sp) {
-      var end = sp.markAt + sp.len;
+      var end = sp.markAt + sp.len + (sp.alif ? 1 : 0);
       html += esc(text.slice(pos, sp.letterAt)) + '<span class="sil">' + esc(text.slice(sp.letterAt, end)) + '</span>';
       pos = end;
     });
@@ -241,18 +264,26 @@
     return '<span class="arx">' + html + '<span class="arx-top" aria-hidden="true">' + esc(strip(text)) + '</span></span>';
   }
   // Transliteration with the same endings in grey, matched word for word with the Arabic.
+  var TR_PAT = { 'ta-n': /t[aiu]n$/, 'ta': /t[aiu]$/, 'an': /(?<=a)n$/, 'an-mid': /an$/, 'n': /[iu]n$/, 'v': /[aiu]$/ };
   function trS(tr, arText) {
     if (state.settings.silent === false) return esc(tr);
-    var kinds = pauseWords(arText).map(function (x) { return x.kind; });
-    var words = [], re = /([^\s.!?,:;…"”»)]+)(?=\s*(?:[.!?,:;…"”»)]|$))/g, m;
-    while ((m = re.exec(tr))) words.push({ at: m.index, w: m[1] });
-    if (words.length !== kinds.length) return esc(tr); // can't line them up safely: leave as is
+    var ends = endingWords(arText);
+    var all = [], re = /[^\s.!?,:;…"“”»«()]+/g, m;
+    while ((m = re.exec(tr))) all.push({ at: m.index, w: m[0] });
+    var words = all, list = ends;
+    if (all.length !== ends.length) {
+      // can't line up every word: fall back to the words before a pause only
+      list = ends.filter(function (x) { return x.pause; });
+      words = [];
+      var pre = /([^\s.!?,:;…"”»)]+)(?=\s*(?:[.!?,:;…"”»)]|$))/g;
+      while ((m = pre.exec(tr))) words.push({ at: m.index, w: m[1] });
+      if (words.length !== list.length) return esc(tr);
+    }
     var cuts = [];
-    for (var i = 0; i < kinds.length; i++) {
-      var k = kinds[i], x = words[i], mm;
+    for (var i = 0; i < list.length; i++) {
+      var k = list[i].kind, x = words[i], mm;
       if (!k) continue;
-      var pat = k === 'ta-n' ? /t[aiu]n$/ : k === 'ta' ? /t[aiu]$/ : k === 'an' ? /(?<=a)n$/ : k === 'n' ? /[iu]n$/ : /[aiu]$/;
-      mm = pat.exec(x.w);
+      mm = TR_PAT[k].exec(x.w);
       if (mm) cuts.push({ start: x.at + mm.index, end: x.at + x.w.length });
     }
     cuts.sort(function (a, b) { return a.start - b.start; });
@@ -260,14 +291,14 @@
     cuts.forEach(function (c) { out += esc(tr.slice(pos, c.start)) + '<span class="sil">' + esc(tr.slice(c.start, c.end)) + '</span>'; pos = c.end; });
     return out + esc(tr.slice(pos));
   }
-  // What the voice should read: the same sentence in its paused form.
+  // What the voice should read: the same sentence in its spoken form.
   function pausal(text) {
     var spots = silentSpots(text);
     for (var i = spots.length - 1; i >= 0; i--) {
       var sp = spots[i];
-      // drop the vowel/tanwin (keep a shadda that follows it)
+      // drop the vowel/tanwin (keep a shadda that follows it); mid-sentence -an also loses its alif
       var tail = text.slice(sp.markAt + 1, sp.markAt + sp.len);
-      text = text.slice(0, sp.markAt) + tail + text.slice(sp.markAt + sp.len);
+      text = text.slice(0, sp.markAt) + tail + text.slice(sp.markAt + sp.len + (sp.alif ? 1 : 0));
     }
     return text;
   }
@@ -1101,7 +1132,7 @@
             return '<button class="swatch" data-color="' + c.id + '" aria-label="' + c.name + '" aria-pressed="' + (c.id === st.color) + '"><span style="background:' + c.hex + '"></span></button>';
           }).join('') + '</div></div>' +
         '<div class="set-preview ar" lang="ar">' + ar('أَهْلًا وَسَهْلًا يَا أنطوان') + '</div>' +
-        '<div class="field"><label for="s-sil">Grey out endings you don’t pronounce<span class="muted small" style="display:block;font-weight:400">The last vowel or -un/-in/-an before a pause (end of a sentence, a comma)</span></label><input type="checkbox" class="switch" id="s-sil"' + (st.silent !== false ? ' checked' : '') + '></div>' +
+        '<div class="field"><label for="s-sil">Grey out endings you don’t pronounce<span class="muted small" style="display:block;font-weight:400">Case endings on nouns (-u/-a/-i, -un/-in/-an) and the last vowel before a pause</span></label><input type="checkbox" class="switch" id="s-sil"' + (st.silent !== false ? ' checked' : '') + '></div>' +
         '<div class="set-preview"><div class="ar" lang="ar">' + arS('هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div><div class="sentence-tr" style="text-align:left">' + trS('hādhihi l-marʾatu muʿallimatun.', 'هٰذِهِ الْمَرْأَةُ مُعَلِّمَةٌ.') + '</div></div>' +
       '</section>' +
 
