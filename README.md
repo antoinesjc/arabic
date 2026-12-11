@@ -39,7 +39,7 @@ account & sync, backup, and install help.
   The next sentence comes only after the tenth bead. Sentences live in `js/misbaha.js`, each tagged with the words it uses,
   so more unlock as your vocabulary grows.
 - **Levantine**: switched off for now (focus on standard Arabic). The sentences stay in `js/levantine.js` and earlier progress is kept.
-- **Your city** (dashboard): a desert that grows into a Dubai-style skyline over 40 levels as your vocabulary grows.
+- **Your city** (dashboard): pixel art, drawn in code on a 128×128 grid and gently animated — a desert that grows into a Dubai-style skyline over 40 levels as your vocabulary grows.
   Skyscrapers start going up under cranes at 600 words; the city is finished at about 5,000 words (fluency, ≈ B2–C1).
   Learned words count fully, words still being learned count half. Levels are defined in `js/city.js`.
 

@@ -1,393 +1,470 @@
-/* The growing city: a circular, flat-style vignette. An empty desert inside a sky circle slowly
-   becomes a Dubai-style skyline as vocabulary grows. 40 levels; from 600 words the skyscrapers
-   go up gradually under cranes. Small CSS animations (see styles.css, .city-svg) keep it alive. */
+/* Your city, in pixel art: a 128×128 grid drawn pixel by pixel, clipped to a circle and scaled up crisply.
+   An empty desert grows into a Dubai-style skyline over 40 levels as your vocabulary grows; from 600 words
+   the skyscrapers go up under cranes. Everything moves gently at 8 frames a second (still if the system
+   asks for reduced motion). CITY.render() returns a <canvas>; the animator below draws every city on the page. */
 (function () {
   'use strict';
+  var S = 128, CX = 63.5, CY = 63.5, RAD = 62, G = 92;   // grid, circle, ground line
+  var FLUENT = 5000;
 
-  var FLUENT_WORDS = 5000; // ≈ B2–C1 in Modern Standard Arabic: news, everyday conversation, most texts
-  var G = 860;             // where everything stands
-  var CX = 500, CY = 480, R = 390; // sky circle
-
-  var C = {
-    sky: '#c6e9fb', skyNight: '#24325c', goldTop: '#ffd9a6', goldBottom: '#f7b183', sun: '#eaa93b', sunset: '#ef7a3e', moon: '#f3eedc',
-    dune: '#f8d893', duneShade: '#e8c07f',
-    trunk: '#9a7346', leaf: '#4f9a5a', leafDark: '#3a7d47', tree: '#6b7d3a', treeDark: '#566a2c',
-    wall: '#f4e3bf', wallShade: '#dcc290', wallDeep: '#b8945a',
-    steelL: '#8b99b1', steelR: '#5f6d87', steelTop: '#3f485c',
-    glassL: '#b9c9e8', glassR: '#7895cc', band: '#6f6873', bandLight: '#cfc8cc',
-    window: '#d3dcec', lit: '#f6c453', water: '#a3d6ec', waterLine: '#d7eef8', plate: '#dfe5f0',
-    crane: '#e3a62b', craneDark: '#b9821c'
+  // ── palette ──
+  var K = {
+    skyDay: ['#69bdee', '#7cc6f0', '#8fd0f3', '#a3daf6', '#b8e4f8', '#cdeefa', '#e0f5fb'],
+    skyDusk: ['#3b3f86', '#5a4f99', '#85609f', '#b46f9a', '#de8590', '#f4a37f', '#fbc58a'],
+    sun: '#ffe58a', sunCore: '#fff7cf', sunDusk: '#ff9b52', sunDuskCore: '#ffd08a',
+    cloud: '#ffffff', cloudShade: '#dceefa', cloudDusk: '#f6b5a8', cloudDuskShade: '#d68b9b',
+    duneFar: '#efcf8f', duneFarShade: '#e2bc79',
+    sand: '#f5dca0', sandMid: '#ecca86', sandDark: '#d6ad69', sandLight: '#fbeac0',
+    water: ['#2f7fb8', '#3b8fc6', '#4c9fd3', '#5fb0dd'], waterHi: '#bfe7f8', waterFoam: '#ffffff',
+    trunk: '#8a5a33', trunkLight: '#ab7642', leaf: '#3c9a4e', leafDark: '#2b7a3c', leafLight: '#71c46a', coconut: '#5b3a1e',
+    camel: '#c98f55', camelDark: '#a3693a', camelLight: '#dcab73',
+    tent: '#7b4a2e', tentDark: '#5a321d', tentStripe: '#e0b97c',
+    stone: ['#f8e9c6', '#efd8a9', '#d9ba82', '#a9844e'],   // light, base, shade, line
+    glass: ['#b4d2f0', '#7fa8d8', '#5a7fae', '#3a5578'],
+    steel: ['#d2d9e3', '#a2adbd', '#77839a', '#4c566b'],
+    teal:  ['#a9e2dc', '#6cbfb7', '#4a9690', '#2f6763'],
+    gold:  ['#fbe7a6', '#e9c46a', '#c49a3e', '#8d6a25'],
+    winDay: '#e4f0fb', winDark: '#3f4b69', lit: '#ffd76a', litWarm: '#ffb54f',
+    crane: '#f2b134', craneDark: '#c98a1c', cable: '#4c566b',
+    road: '#8d8a87', roadLine: '#f2efe8', walk: '#d9cdb8',
+    green: '#5aa653', greenDark: '#3f8340',
+    white: '#ffffff', red: '#e5534b', ink: '#2b2f3d', dome: '#e9c46a', domeShade: '#c49a3e'
   };
 
-  // ── drawing helpers ──
+  // ── helpers ──
   function hash(a, b) { var h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >> 13)) * 1274126177; return Math.abs(h ^ (h >> 16)); }
-  function r(x, y, w, h, fill, extra) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + fill + '"' + (extra || '') + '/>'; }
-  function anim(cls, ox, oy, delay) {
-    // a <g> with a CSS animation; ox/oy is the pivot in drawing units
-    return '<g class="' + cls + '" style="' + (ox != null ? 'transform-origin:' + ox + 'px ' + oy + 'px;' : '') + (delay ? 'animation-delay:-' + delay + 's;' : '') + '">';
-  }
+  function hexToRgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  function rgbToHex(c) { return '#' + c.map(function (v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); }).join(''); }
+  function mix(a, b, f) { var x = hexToRgb(a), y = hexToRgb(b); return rgbToHex([0, 1, 2].map(function (i) { return x[i] + (y[i] - x[i]) * f; })); }
 
-  // a building column with a lit left half, a shaded right half, rounded top, bands and window dots
-  // mode: 0 day · 1 golden hour · 2 night
-  function column(x, w, h, o) {
+  function Painter(ctx, dusk, t) {
+    this.ctx = ctx; this.dusk = dusk; this.t = t;
+  }
+  Painter.prototype = {
+    // buildings and ground take a dusky tint at golden hour
+    c: function (col, keep) { return this.dusk && !keep ? mix(col, '#4a3a6b', 0.32) : col; },
+    px: function (x, y, col, keep) { this.ctx.fillStyle = this.c(col, keep); this.ctx.fillRect(Math.round(x), Math.round(y), 1, 1); },
+    rect: function (x, y, w, h, col, keep) { if (w <= 0 || h <= 0) return; this.ctx.fillStyle = this.c(col, keep); this.ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); },
+    disc: function (cx, cy, r, col, keep, half) {
+      for (var y = -r; y <= (half ? 0 : r); y++) for (var x = -r; x <= r; x++) if (x * x + y * y <= r * r + r * 0.8) this.px(cx + x, cy + y, col, keep);
+    },
+    line: function (x0, y0, x1, y1, col, keep) {
+      x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+      var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, e = dx + dy;
+      for (;;) { this.px(x0, y0, col, keep); if (x0 === x1 && y0 === y1) break; var e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; } }
+    },
+    sprite: function (x, y, rows, map, flip) {
+      for (var j = 0; j < rows.length; j++) for (var i = 0; i < rows[j].length; i++) {
+        var ch = rows[j][flip ? rows[j].length - 1 - i : i];
+        if (map[ch]) this.px(x + i, y + j, map[ch]);
+      }
+    }
+  };
+
+  // a tower: lit left edge, shaded right third, outlined, with a window grid
+  function tower(P, x, w, h, pal, o) {
     o = o || {};
-    var L = o.L || C.steelL, Rr = o.R || C.steelR, top = G - h, rad = Math.min(w / 2, h / 2, o.round == null ? 5 : o.round), mid = x + w / 2;
-    var out = '<path d="M' + x + ',' + G + ' L' + x + ',' + (top + rad) + ' Q' + x + ',' + top + ' ' + (x + rad) + ',' + top + ' L' + mid + ',' + top + ' L' + mid + ',' + G + ' Z" fill="' + L + '"/>' +
-      '<path d="M' + mid + ',' + G + ' L' + mid + ',' + top + ' L' + (x + w - rad) + ',' + top + ' Q' + (x + w) + ',' + top + ' ' + (x + w) + ',' + (top + rad) + ' L' + (x + w) + ',' + G + ' Z" fill="' + Rr + '"/>';
-    if (o.bands) {
-      for (var by = top + o.bands; by < G - 20; by += o.bands) out += r(x, by, w, 7, C.band) + r(mid - w * 0.08, by, w * 0.3, 7, C.bandLight);
-    }
-    var mode = o.mode || 0;
-    for (var yy = top + 10; yy < G - 8; yy += 9) {
-      for (var xx = x + 4; xx < x + w - 4; xx += 7) {
-        var k = hash(Math.round(xx), Math.round(yy)) % 9;
-        if (k < [1, 2, 3][mode]) out += r(xx, yy, 2.4, 3, mode && k < mode + 1 && (mode === 2 || k === 0) ? C.lit : C.window, mode === 2 ? '' : ' opacity="0.85"');
+    var top = G - h, sh = Math.max(1, Math.round(w / 3));
+    P.rect(x, top, w, h, pal[1]);
+    P.rect(x, top, 1, h, pal[0]);
+    P.rect(x + w - sh, top, sh, h, pal[2]);
+    P.rect(x + w - 1, top, 1, h, pal[3]);
+    P.rect(x, top, w, 1, pal[3]);
+    var stepY = o.floors || 3, stepX = o.cols || 2;
+    for (var yy = top + 2; yy < G - 1; yy += stepY) {
+      for (var xx = x + 1; xx < x + w - 1; xx += stepX) {
+        var k = hash(xx * 7 + 3, yy * 13 + x) % 100;
+        if (P.dusk) {
+          var on = k < 46;
+          if (k < 6) on = ((P.t >> 3) + k) % 4 !== 0; // a few windows switch on and off
+          P.px(xx, yy, on ? (k % 3 ? K.lit : K.litWarm) : K.winDark, on);
+        } else if (k < (o.glassy ? 55 : 30)) {
+          P.px(xx, yy, xx >= x + w - sh ? pal[3] : K.winDay);
+        }
       }
     }
-    return out;
+    if (o.band) for (var by = top + o.band; by < G - 3; by += o.band) P.rect(x, by, w, 1, pal[0]);
   }
-  function box(x, w, h, shade) {
-    var s = shade || w * 0.28;
-    return r(x, G - h, w - s, h, C.wall) + r(x + w - s, G - h, s, h, C.wallShade);
+  function spire(P, cx, top, len) {
+    P.rect(cx, top - len, 1, len, K.steel[3]);
+    P.px(cx, top - len - 1, P.dusk && (P.t >> 2) % 2 ? K.red : K.steel[2], true);
   }
-  function palm(x, y, h, s) {
-    s = s || 1;
-    var tx = x + h * 0.12, ty = y - h;
-    var out = '<path d="M' + (x - 1) + ',' + y + ' Q' + (x + h * 0.16) + ',' + (y - h * 0.5) + ' ' + tx + ',' + ty + '" stroke="' + C.trunk + '" stroke-width="' + 4.5 * s + '" fill="none" stroke-linecap="round"/>';
-    out += anim('sway', tx, ty, (x % 9) * 0.6);
-    [-165, -130, -95, -55, -18].forEach(function (a, i) {
-      var rr = a * Math.PI / 180, len = h * 0.45;
-      var ex = tx + Math.cos(rr) * len, ey = ty + Math.sin(rr) * len + len * 0.55;
-      var cx = tx + Math.cos(rr) * len * 0.5, cy = ty + Math.sin(rr) * len * 0.5 - len * 0.25;
-      out += '<path d="M' + tx + ',' + ty + ' Q' + cx + ',' + cy + ' ' + ex + ',' + ey + '" stroke="' + (i % 2 ? C.leafDark : C.leaf) + '" stroke-width="' + 4.5 * s + '" fill="none" stroke-linecap="round"/>';
+  // a construction stage: the finished part, a bare steel frame on top, and a crane
+  function building(P, x, w, h, pct, draw) {
+    if (pct >= 1) { draw(h); return; }
+    var done = Math.max(2, Math.round(h * pct)), frame = Math.min(6, Math.round(h * 0.15));
+    draw(done);
+    var ft = G - done - frame;
+    for (var yy = ft; yy < G - done; yy += 2) P.rect(x, yy, w, 1, K.steel[3]);
+    for (var xx = x; xx < x + w; xx += 3) P.rect(xx, ft, 1, frame, K.steel[2]);
+    crane(P, x + Math.round(w / 2), ft - 1, Math.round(w / 2) + 7);
+  }
+  function crane(P, mx, ytop, mastH) {
+    var t = P.t, top = ytop - mastH;
+    for (var y = top; y <= ytop; y++) { P.px(mx, y, y % 2 ? K.crane : K.craneDark, true); P.px(mx + 1, y, y % 2 ? K.craneDark : K.crane, true); }
+    // the jib slews slowly: its visible length changes as it turns
+    var a = Math.sin(t / 22), L = Math.round(12 * a), R = Math.round(-5 * a);
+    P.line(mx, top, mx + L, top, K.crane, true);
+    P.line(mx + 1, top, mx + 1 + R, top, K.craneDark, true);
+    if (R) P.rect(mx + 1 + R - (R > 0 ? 1 : 0), top, 2, 2, K.steel[3]);
+    P.rect(mx, top - 2, 2, 2, K.craneDark);
+    var drop = 6 + Math.round(3 * Math.sin(t / 9));
+    if (L) { P.rect(mx + L, top + 1, 1, drop, K.cable, true); P.rect(mx + L - 1, top + 1 + drop, 2, 1, K.steel[3], true); }
+  }
+
+  function palm(P, x, yb, h, phase) {
+    var lean = phase % 2 ? -1 : 1, tx = x, ty = yb - h;
+    for (var i = 0; i < h; i++) {
+      var off = Math.round(lean * (i * i) / (h * 5));
+      P.px(x + off, yb - i, (i >> 1) % 2 ? K.trunk : K.trunkLight);
+      P.px(x + off + 1, yb - i, K.trunk);
+      tx = x + off; ty = yb - i;
+    }
+    var f = ((P.t >> 2) + phase) % 4 < 2 ? 0 : 1;     // fronds sway one pixel
+    var fronds = [
+      [[-1, 0], [-2, 0], [-3, 0], [-4, 1], [-5, 1], [-6, 2], [-7, 3 + f]],
+      [[2, 0], [3, 0], [4, 0], [5, 1], [6, 1], [7, 2], [8, 3 + f]],
+      [[-1, -1], [-2, -2], [-3, -2], [-4, -2 + f], [-5, -1 + f]],
+      [[2, -1], [3, -2], [4, -2], [5, -2 + f], [6, -1 + f]],
+      [[0, -1], [0, -2], [1, -3], [1, -2 - f]],
+      [[-1, 1], [-2, 2], [-3, 3 + f]],
+      [[2, 1], [3, 2], [4, 3 + f]]
+    ];
+    fronds.forEach(function (fr, n) {
+      fr.forEach(function (p, j) { P.px(tx + p[0] + (j > 2 ? f * (p[0] < 0 ? -0 : 0) : 0), ty + p[1], j === fr.length - 1 ? K.leafLight : (n % 2 ? K.leafDark : K.leaf)); });
     });
-    return out + '</g>';
-  }
-  function tree(x, y, s) {
-    s = s || 1;
-    return '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (y - 8 * s) + '" stroke="#5b4630" stroke-width="2"/>' +
-      anim('sway', x, y - 8 * s, (x % 7) * 0.5) +
-      '<circle cx="' + (x - 4 * s) + '" cy="' + (y - 11 * s) + '" r="' + 6 * s + '" fill="' + C.tree + '"/>' +
-      '<circle cx="' + (x + 4 * s) + '" cy="' + (y - 12 * s) + '" r="' + 6.5 * s + '" fill="' + C.treeDark + '"/>' +
-      '<circle cx="' + x + '" cy="' + (y - 16 * s) + '" r="' + 5.5 * s + '" fill="' + C.tree + '"/></g>';
-  }
-  function scaled(x, s, svg) { return '<g transform="translate(' + x + ',' + G + ') scale(' + s + ') translate(' + (-x) + ',' + (-G) + ')">' + svg + '</g>'; }
-  function camel(x, y) {
-    var c = '#c98f55', d = '#a9733f';
-    return '<ellipse cx="' + x + '" cy="' + (y - 30) + '" rx="22" ry="11" fill="' + c + '"/>' +
-      '<ellipse cx="' + (x - 3) + '" cy="' + (y - 40) + '" rx="11" ry="10" fill="' + c + '"/>' +
-      anim('nod', x + 16, y - 33, (x % 5)) +
-      '<path d="M' + (x + 16) + ',' + (y - 33) + ' Q' + (x + 24) + ',' + (y - 41) + ' ' + (x + 27) + ',' + (y - 55) + '" stroke="' + c + '" stroke-width="7" fill="none" stroke-linecap="round"/>' +
-      '<ellipse cx="' + (x + 32) + '" cy="' + (y - 55) + '" rx="8" ry="4.5" fill="' + c + '"/></g>' +
-      [[-15, -16, d], [-7, -6, c], [8, 7, d], [15, 17, c]].map(function (l) {
-        return '<line x1="' + (x + l[0]) + '" y1="' + (y - 22) + '" x2="' + (x + l[1]) + '" y2="' + y + '" stroke="' + l[2] + '" stroke-width="3.5" stroke-linecap="round"/>';
-      }).join('');
-  }
-  function boat(x, y, sail) {
-    var out = anim('bob', null, null, (x % 4));
-    if (sail) {
-      out += '<path d="M' + (x - 30) + ',' + y + ' Q' + x + ',' + (y + 11) + ' ' + (x + 32) + ',' + (y - 5) + ' L' + (x - 30) + ',' + y + ' Z" fill="#8a5a2b"/>' +
-        '<line x1="' + x + '" y1="' + (y - 1) + '" x2="' + x + '" y2="' + (y - 44) + '" stroke="#6b4521" stroke-width="2"/>' +
-        '<path d="M' + (x + 1) + ',' + (y - 43) + ' L' + (x + 26) + ',' + (y - 8) + ' L' + (x + 1) + ',' + (y - 7) + ' Z" fill="#ffffff" stroke="#d5d5d5"/>';
-    } else {
-      out += '<path d="M' + (x - 34) + ',' + (y - 6) + ' L' + (x + 34) + ',' + (y - 6) + ' L' + (x + 26) + ',' + (y + 4) + ' L' + (x - 28) + ',' + (y + 4) + ' Z" fill="#ffffff" stroke="#c9d2dc"/>' +
-        r(x - 14, y - 15, 30, 9, '#eef3f8', ' rx="3" stroke="#c9d2dc"') + r(x - 9, y - 12, 18, 3, '#7895cc');
-    }
-    return out + '</g>';
-  }
-  function cloud(x, y, s, dur, delay) {
-    return '<g class="drift" style="animation-duration:' + dur + 's;animation-delay:-' + delay + 's">' +
-      '<g transform="translate(' + x + ',' + y + ') scale(' + s + ')" fill="#ffffff">' +
-      '<rect x="-46" y="-8" width="92" height="18" rx="9"/><circle cx="-16" cy="-10" r="16"/><circle cx="10" cy="-16" r="20"/><circle cx="32" cy="-6" r="12"/></g></g>';
+    P.px(tx, ty + 1, K.coconut); P.px(tx + 1, ty + 1, K.coconut);
   }
 
-  // scaffolding + a tower crane on top of a building that is still going up
-  function crane(x, w, hh) {
-    var top = G - hh, mx = x + w + 10, my = top - 70, hookX = x + w / 2;
-    var out = '<g class="crane">';
-    // scaffold on the top floors
-    out += '<g stroke="' + C.craneDark + '" stroke-width="1.4" opacity="0.8" fill="none">' +
-      '<rect x="' + (x - 3) + '" y="' + (top - 16) + '" width="' + (w + 6) + '" height="34"/>';
-    for (var sx = x + 5; sx < x + w; sx += 8) out += '<line x1="' + sx + '" y1="' + (top - 16) + '" x2="' + sx + '" y2="' + (top + 18) + '"/>';
-    out += '<line x1="' + (x - 3) + '" y1="' + (top + 1) + '" x2="' + (x + w + 3) + '" y2="' + (top + 1) + '"/></g>';
-    // mast
-    out += r(mx - 3, my, 6, G - my, C.crane);
-    for (var yy = my + 6; yy < G - 6; yy += 12) out += '<line x1="' + (mx - 3) + '" y1="' + yy + '" x2="' + (mx + 3) + '" y2="' + (yy + 6) + '" stroke="' + C.craneDark + '" stroke-width="1"/>';
-    // jib with cable and load, swinging gently around the mast top
-    out += anim('jib', mx, my) +
-      r(mx - 120, my - 3, 160, 5, C.crane) + r(mx + 26, my - 1, 14, 10, C.craneDark) +
-      '<path d="M' + mx + ',' + (my - 16) + ' L' + (mx - 110) + ',' + (my - 3) + ' M' + mx + ',' + (my - 16) + ' L' + (mx + 36) + ',' + (my - 3) + '" stroke="' + C.craneDark + '" stroke-width="1.2"/>' +
-      r(mx - 2, my - 18, 4, 16, C.craneDark) +
-      '<g class="cable" style="transform-origin:' + (hookX) + 'px ' + (my + 2) + 'px">' +
-        '<line x1="' + hookX + '" y1="' + (my + 2) + '" x2="' + hookX + '" y2="' + (top - 28) + '" stroke="#4a4a4a" stroke-width="1"/>' +
-        r(hookX - 9, top - 28, 18, 7, '#8b99b1') +
-      '</g></g></g>';
-    return out;
-  }
-  // draw a tower that grows from `from` to `at` words, with a crane until it's finished
-  function growing(ctx, from, at, x, w, h, drawAt) {
-    var p = Math.max(0, Math.min(1, (ctx.w - from) / (at - from)));
-    if (p >= 1) return drawAt(h, p);
-    var hh = Math.max(12, Math.round(h * p));
-    return drawAt(hh, p) + crane(x, w, hh);
-  }
+  var CAMEL = [
+    '...........hh.',
+    '..........hhhe',
+    '....bb....hh..',
+    '...bbbb...h...',
+    '..bbbbbb.hh...',
+    '.bbbbbbbbhh...',
+    'tbBbbbbbbb....',
+    '.BBBBBBBB.....',
+    '..l.l...l.l...',
+    '..l.l...l.l...',
+    '..L.L...L.L...'
+  ];
+  var CAMEL2 = CAMEL.slice(0, 8).concat(['..l..l..l.l...', '..l..l..l..l..', '..L..L..L..L..']);
 
-  // ── the 40 levels, in order. `from` = starts being built (towers only). z: lower draws further back ──
-  var ELEMENTS = [
-    // the desert
-    { id: 'palm', at: 3, name: 'a first palm tree', z: 20, draw: function () { return palm(232, G, 104); } },
-    { id: 'camel', at: 6, name: 'a camel', z: 21, draw: function () { return scaled(296, 1.4, camel(296, G)); } },
-    { id: 'tent', at: 10, name: 'a Bedouin tent', z: 19, draw: function () {
-      return scaled(178, 1.35, '<path d="M140,' + G + ' L180,' + (G - 42) + ' L180,' + G + ' Z" fill="#d7ad6f"/><path d="M180,' + G + ' L180,' + (G - 42) + ' L222,' + G + ' Z" fill="#b98c4f"/>' +
-        '<path d="M172,' + G + ' L180,' + (G - 22) + ' L188,' + G + ' Z" fill="#6e5030"/>');
-    } },
-    { id: 'falcon', at: 15, name: 'a falcon overhead', z: 0, sky: true, draw: function () {
-      return '<g transform="translate(500,300)"><g class="fly"><g class="flap"><path d="M-16,0 Q-8,-8 0,0 Q8,-8 16,0" stroke="#5a4632" stroke-width="3.5" fill="none" stroke-linecap="round"/></g></g></g>';
-    } },
-    { id: 'oasis', at: 20, name: 'an oasis', z: 18, draw: function () {
-      return '<ellipse cx="724" cy="' + (G + 6) + '" rx="46" ry="8" fill="' + C.water + '"/>' + palm(700, G + 2, 70, 0.95) + palm(748, G + 3, 86, 1);
-    } },
-    { id: 'grove', at: 28, name: 'a palm grove', z: 17, draw: function () { return palm(804, G, 92) + palm(832, G, 68, 0.9) + palm(780, G, 60, 0.8); } },
-    { id: 'fire', at: 36, name: 'a campfire', z: 24, draw: function () {
-      var x = 214, y = G + 14;
-      return '<line x1="' + (x - 11) + '" y1="' + y + '" x2="' + (x + 11) + '" y2="' + (y - 5) + '" stroke="#6e4b2a" stroke-width="4" stroke-linecap="round"/>' +
-        '<line x1="' + (x - 11) + '" y1="' + (y - 5) + '" x2="' + (x + 11) + '" y2="' + y + '" stroke="#86603a" stroke-width="4" stroke-linecap="round"/>' +
-        '<g class="flame" style="transform-origin:' + x + 'px ' + (y - 3) + 'px"><path d="M' + (x - 8) + ',' + (y - 3) + ' Q' + (x - 9) + ',' + (y - 16) + ' ' + x + ',' + (y - 26) + ' Q' + (x + 9) + ',' + (y - 16) + ' ' + (x + 8) + ',' + (y - 3) + ' Z" fill="#f0883e"/>' +
-        '<path d="M' + (x - 4) + ',' + (y - 3) + ' Q' + (x - 4) + ',' + (y - 11) + ' ' + x + ',' + (y - 17) + ' Q' + (x + 4) + ',' + (y - 11) + ' ' + (x + 4) + ',' + (y - 3) + ' Z" fill="#f8d257"/></g>';
-    } },
-    { id: 'windtower', at: 45, name: 'a wind-tower house', z: 12, draw: function () {
-      var x = 336;
-      return box(x, 64, 40) + box(x + 18, 24, 74, 8) +
-        [x + 22, x + 27, x + 32].map(function (sx) { return '<line x1="' + sx + '" y1="' + (G - 68) + '" x2="' + sx + '" y2="' + (G - 46) + '" stroke="' + C.wallDeep + '" stroke-width="2"/>'; }).join('') +
-        r(x + 8, G - 18, 10, 18, C.wallDeep);
-    } },
-    { id: 'well', at: 55, name: 'a well', z: 14, draw: function () {
-      var x = 418;
-      return r(x - 13, G - 16, 26, 16, '#d8c49b') + r(x + 4, G - 16, 9, 16, '#bfa877') +
-        r(x - 12, G - 40, 3, 24, '#7d5c33') + r(x + 9, G - 40, 3, 24, '#7d5c33') + r(x - 15, G - 43, 30, 4, '#7d5c33') +
-        anim('swing', x, G - 39) + '<line x1="' + x + '" y1="' + (G - 39) + '" x2="' + x + '" y2="' + (G - 26) + '" stroke="#4a4a4a" stroke-width="1"/>' + r(x - 4, G - 26, 8, 7, '#8a6a43') + '</g>';
-    } },
-    { id: 'creek', at: 70, name: 'the creek', z: 30, water: true, draw: function () { return ''; } },
-    { id: 'dhow', at: 85, name: 'a dhow on the creek', z: 31, draw: function () { return boat(760, 896, true); } },
-    { id: 'fort', at: 100, name: 'an old fort', z: 12, draw: function () {
-      var x = 552, out = box(x, 46, 40, 12);
-      for (var i = 0; i < 4; i++) out += r(x + 2 + i * 9, G - 46, 6, 6, C.wall);
-      out += r(x + 34, G - 66, 14, 66, C.wallShade) + r(x + 34, G - 66, 6, 66, C.wall);
-      for (var j = 0; j < 2; j++) out += r(x + 34 + j * 8, G - 72, 5, 6, C.wallShade);
-      return out + r(x + 12, G - 16, 10, 16, C.wallDeep);
-    } },
-    { id: 'mosque', at: 130, name: 'a mosque', z: 12, draw: function () {
-      var x = 612;
-      return box(x, 56, 34) +
-        '<path d="M' + (x + 10) + ',' + (G - 34) + ' Q' + (x + 10) + ',' + (G - 62) + ' ' + (x + 28) + ',' + (G - 66) + ' L' + (x + 28) + ',' + (G - 34) + ' Z" fill="' + C.wall + '"/>' +
-        '<path d="M' + (x + 28) + ',' + (G - 66) + ' Q' + (x + 46) + ',' + (G - 62) + ' ' + (x + 46) + ',' + (G - 34) + ' L' + (x + 28) + ',' + (G - 34) + ' Z" fill="' + C.wallShade + '"/>' +
-        r(x + 62, G - 96, 5, 96, C.wall) + r(x + 67, G - 96, 4, 96, C.wallShade) +
-        '<path d="M' + (x + 61) + ',' + (G - 96) + ' L' + (x + 66.5) + ',' + (G - 112) + ' L' + (x + 72) + ',' + (G - 96) + ' Z" fill="' + C.wallShade + '"/>';
-    } },
-    { id: 'souk', at: 170, name: 'a souk', z: 13, draw: function () {
-      var x = 452, out = box(x, 96, 34);
-      for (var i = 0; i < 4; i++) {
-        var ax = x + 13 + i * 21;
-        out += '<path d="M' + (ax - 6) + ',' + G + ' L' + (ax - 6) + ',' + (G - 14) + ' Q' + ax + ',' + (G - 26) + ' ' + (ax + 6) + ',' + (G - 14) + ' L' + (ax + 6) + ',' + G + ' Z" fill="' + C.wallDeep + '"/>';
-      }
-      return out + r(x - 4, G - 40, 104, 6, '#c96f4a') + r(x - 4, G - 40, 104, 2, '#e08a63');
-    } },
-    { id: 'dates', at: 220, name: 'date palms by the water', z: 23, draw: function () { return palm(150, G + 8, 74, 0.9) + palm(862, G + 8, 70, 0.9); } },
-    { id: 'boulevard', at: 280, name: 'a boulevard with trees', z: 22, plate: true, draw: function () {
-      return [318, 404, 590, 676].map(function (x) { return tree(x, G + 4, 1.1); }).join('');
-    } },
-    { id: 'lamps', at: 350, name: 'street lamps', z: 22, draw: function (ctx) {
-      var out = '';
-      [356, 446, 556, 646].forEach(function (x) {
-        out += r(x - 1, G - 26, 2.5, 30, '#7b8494') + r(x - 6, G - 28, 12, 3, '#7b8494', ' rx="1.5"') +
-          '<circle cx="' + x + '" cy="' + (G - 24) + '" r="' + (ctx.mode ? 5 : 2.6) + '" fill="' + C.lit + '"' + (ctx.mode ? ' class="glow"' : '') + '/>';
-      });
-      return out;
-    } },
-    { id: 'apartments', at: 430, name: 'the first apartment blocks', z: 9, draw: function (ctx) {
-      return column(420, 38, 88, { L: C.wall, R: C.wallShade, round: 2, mode: ctx.mode }) + column(548, 42, 74, { L: C.wall, R: C.wallShade, round: 2, mode: ctx.mode });
-    } },
-    { id: 'hotel', at: 510, name: 'a hotel', z: 8, draw: function (ctx) {
-      return column(466, 66, 126, { L: '#f1d9c0', R: '#d7b897', bands: 36, round: 4, mode: ctx.mode });
-    } },
-    { id: 'cranes', at: 600, name: 'cranes — the first skyscraper is going up', z: 0, draw: null },
-
-    // the skyscraper era
-    { id: 'office', from: 600, at: 900, name: 'a glass office tower', z: 6, draw: function (ctx) {
-      return growing(ctx, 600, 900, 636, 42, 270, function (h) { return column(636, 42, h, { L: C.glassL, R: C.glassR, bands: 60, mode: ctx.mode }); });
-    } },
-    { id: 'yacht', at: 1050, name: 'a yacht', z: 31, draw: function () { return boat(392, 892, false); } },
-    { id: 'marinaA', from: 900, at: 1200, name: 'the first marina tower', z: 5, draw: function (ctx) {
-      return growing(ctx, 900, 1200, 344, 36, 300, function (h) { return column(344, 36, h, { L: C.glassL, R: C.glassR, bands: 70, mode: ctx.mode }); });
-    } },
-    { id: 'metro', at: 1300, name: 'the metro', z: 10, draw: function () {
-      var y = 792, out = r(290, y, 420, 6, '#a9b3c4', ' rx="3"');
-      for (var x = 312; x < 710; x += 66) out += r(x - 3, y + 6, 6, G - y - 6, '#c3cad6');
-      return out + '<g class="train">' + r(560, y - 13, 96, 13, '#ffffff', ' rx="6" stroke="#a9b3c4"') + r(568, y - 9, 80, 4, '#1f6feb', ' opacity="0.55"') + '</g>';
-    } },
-    { id: 'marinaB', from: 1150, at: 1400, name: 'a second marina tower', z: 5, draw: function (ctx) {
-      return growing(ctx, 1150, 1400, 300, 40, 230, function (h) { return column(300, 40, h, { mode: ctx.mode }); });
-    } },
-    { id: 'marinaC', from: 1350, at: 1600, name: 'a third marina tower', z: 5, draw: function (ctx) {
-      return growing(ctx, 1350, 1600, 384, 30, 250, function (h) { return column(384, 30, h, { mode: ctx.mode }); });
-    } },
-    { id: 'mall', at: 1800, name: 'a shopping mall', z: 11, draw: function (ctx) {
-      return column(428, 62, 64, { L: C.glassL, R: C.glassR, round: 3, mode: ctx.mode }) + column(510, 66, 72, { L: '#a9bde4', R: '#6886c2', round: 3, mode: ctx.mode }) +
-        r(486, G - 56, 30, 56, '#dfe7f5') + r(500, G - 56, 16, 56, '#c4d2ec');
-    } },
-    { id: 'twist', from: 1650, at: 2100, name: 'a twisting tower', z: 4, draw: function (ctx) {
-      var p = Math.max(0, Math.min(1, (ctx.w - 1650) / 450)), n = Math.max(1, Math.round(18 * p)), h = 18, out = '';
-      for (var i = 0; i < n; i++) {
-        var off = Math.sin(i * 0.45) * 7, x = 688 + off, y = G - (i + 1) * h;
-        out += r(x, y, 18, h - 2, i % 2 ? C.steelL : C.glassL) + r(x + 18, y, 16, h - 2, i % 2 ? C.steelR : C.glassR);
-        if (ctx.mode && i % 3 === 1) out += r(x + 5, y + 6, 3, 3, C.lit) + r(x + 23, y + 6, 3, 3, C.lit);
-      }
-      return p < 1 ? out + crane(688 + Math.sin((n - 1) * 0.45) * 7, 34, n * h) : out;
-    } },
-    { id: 'island', at: 2300, name: 'a palm-shaped island', z: 31, water: true, draw: function () {
-      var x = 250, y = 894, sand = '#f4d58f', out = r(x - 4, y - 2, 8, 14, sand);
-      [-155, -125, -90, -55, -25].forEach(function (a) {
-        var rr = a * Math.PI / 180;
-        out += '<line x1="' + x + '" y1="' + y + '" x2="' + (x + Math.cos(rr) * 52) + '" y2="' + (y + Math.sin(rr) * 10 + 7) + '" stroke="' + sand + '" stroke-width="5" stroke-linecap="round"/>';
-      });
-      return out;
-    } },
-    { id: 'clusterA', from: 2100, at: 2500, name: 'a skyscraper', z: 3, draw: function (ctx) {
-      return growing(ctx, 2100, 2500, 398, 34, 360, function (h) { return column(398, 34, h, { bands: 80, mode: ctx.mode }); });
-    } },
-    { id: 'heli', at: 2650, name: 'a helicopter', z: 0, sky: true, draw: function () {
-      var x = 700, y = 430;
-      return '<g class="hover"><ellipse cx="' + x + '" cy="' + y + '" rx="16" ry="9" fill="#d9483b"/><path d="M' + (x + 12) + ',' + (y - 2) + ' L' + (x + 40) + ',' + (y - 6) + '" stroke="#d9483b" stroke-width="4" stroke-linecap="round"/>' +
-        '<ellipse cx="' + (x - 6) + '" cy="' + (y - 2) + '" rx="7" ry="5" fill="#cfe6f5"/>' +
-        '<line x1="' + (x - 10) + '" y1="' + (y + 12) + '" x2="' + (x + 10) + '" y2="' + (y + 12) + '" stroke="#555" stroke-width="2"/>' +
-        '<line x1="' + x + '" y1="' + (y - 9) + '" x2="' + x + '" y2="' + (y - 13) + '" stroke="#555" stroke-width="2"/>' +
-        '<g class="rotor"><line x1="' + (x - 30) + '" y1="' + (y - 13) + '" x2="' + (x + 30) + '" y2="' + (y - 13) + '" stroke="#555" stroke-width="2"/></g></g>';
-    } },
-    { id: 'clusterB', from: 2350, at: 2800, name: 'a tall glass skyscraper', z: 3, draw: function (ctx) {
-      return growing(ctx, 2350, 2800, 566, 40, 400, function (h) { return column(566, 40, h, { L: C.glassL, R: C.glassR, bands: 90, mode: ctx.mode }); });
-    } },
-    { id: 'wheel', at: 2950, name: 'an observation wheel', z: 7, draw: function () {
-      var cx = 312, cy = G - 84, rr = 60, out = '';
-      out += '<line x1="' + (cx - 26) + '" y1="' + G + '" x2="' + cx + '" y2="' + cy + '" stroke="#8d98a8" stroke-width="5"/><line x1="' + (cx + 26) + '" y1="' + G + '" x2="' + cx + '" y2="' + cy + '" stroke="#6f7a8a" stroke-width="5"/>';
-      out += anim('spin', cx, cy) + '<circle cx="' + cx + '" cy="' + cy + '" r="' + rr + '" fill="none" stroke="#8d98a8" stroke-width="4"/>';
-      for (var i = 0; i < 14; i++) {
-        var a = i * Math.PI / 7;
-        out += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + Math.cos(a) * rr) + '" y2="' + (cy + Math.sin(a) * rr) + '" stroke="#b8c1cc" stroke-width="1.2"/>';
-        out += '<circle cx="' + (cx + Math.cos(a) * rr) + '" cy="' + (cy + Math.sin(a) * rr) + '" r="5" fill="#ffffff" stroke="#8d98a8" stroke-width="1.5"/>';
-      }
-      return out + '</g><circle cx="' + cx + '" cy="' + cy + '" r="5" fill="#6f7a8a"/>';
-    } },
-    { id: 'clusterC', from: 2700, at: 3100, name: 'a third skyscraper', z: 3, draw: function (ctx) {
-      return growing(ctx, 2700, 3100, 604, 28, 310, function (h) { return column(604, 28, h, { mode: ctx.mode }); });
-    } },
-    { id: 'plane', at: 3300, name: 'planes in the sky', z: 0, sky: true, draw: function () {
-      return '<g transform="translate(500,190)"><g class="plane"><path d="M-22,0 L18,0 Q26,0 26,3 Q26,6 18,6 L-22,6 Z" fill="#ffffff"/><path d="M-4,3 L-14,-10 L-8,-10 L6,3 Z M-4,4 L-14,16 L-8,16 L6,4 Z" fill="#e5ebf2"/><path d="M-22,1 L-28,-8 L-23,-8 L-16,1 Z" fill="#d9483b"/></g></g>';
-    } },
-    { id: 'fountain', at: 3600, name: 'the dancing fountain', z: 32, draw: function () {
-      var out = '';
-      [[470, 44, 0], [485, 62, 0.4], [500, 78, 0.8], [515, 62, 1.2], [530, 44, 1.6]].forEach(function (j) {
-        out += '<g class="jet" style="transform-origin:' + j[0] + 'px 888px;animation-delay:-' + j[2] + 's"><path d="M' + (j[0] - 3) + ',888 Q' + j[0] + ',' + (888 - j[1] * 1.2) + ' ' + (j[0] + 3) + ',888 Z" fill="#eaf7fd" opacity="0.95"/></g>';
-      });
-      return out;
-    } },
+  // ── what can be in the city (same thresholds as before) ──
+  var EL = [
+    { id: 'palm', at: 3, name: 'a first palm tree', z: 60, draw: function (P) { palm(P, 37, 116, 22, 0); } },
+    { id: 'camel', at: 6, name: 'a camel', z: 61, draw: function (P) {
+        var walk = (P.t >> 2) % 2, sp = walk ? CAMEL2 : CAMEL;
+        P.sprite(42, 105, sp, { h: K.camel, b: K.camel, B: K.camelDark, l: K.camelDark, L: K.ink, e: K.ink, t: K.camelDark });
+      } },
+    { id: 'tent', at: 10, name: 'a Bedouin tent', z: 58, draw: function (P) {
+        // a low black-goat-hair tent with two peaks, guy ropes and an open front
+        var cx = 92;
+        [[-6, 0], [5, 0]].forEach(function (pk) { P.px(cx + pk[0], 105, K.tentDark); P.rect(cx + pk[0] - 1, 106, 3, 1, K.tent); });
+        for (var i = 0; i < 6; i++) { var w = 16 + i * 2; P.rect(cx - w / 2, 107 + i, w, 1, i === 2 ? K.tentStripe : (i > 3 ? K.tentDark : K.tent)); }
+        P.rect(cx - 2, 109, 4, 4, K.ink); P.px(cx - 3, 110, K.tentDark); P.px(cx + 2, 110, K.tentDark);
+        P.line(cx - 8, 107, cx - 12, 112, K.trunk); P.line(cx + 8, 107, cx + 12, 112, K.trunk);
+      } },
+    { id: 'falcon', at: 15, name: 'a falcon overhead', z: 90, sky: true, draw: function (P) {
+        var x = (P.t * 0.6) % 150 - 12, y = 30 + Math.round(3 * Math.sin(P.t / 12)), up = (P.t >> 1) % 2;
+        P.px(x, y, K.ink, true); P.px(x - 1, y - up, K.ink, true); P.px(x + 1, y - up, K.ink, true); P.px(x - 2, y - up, K.ink, true); P.px(x + 2, y - up, K.ink, true);
+      } },
+    { id: 'oasis', at: 20, name: 'an oasis', z: 55, draw: function (P) {
+        for (var y = 0; y < 5; y++) { var w = [10, 14, 16, 14, 10][y]; P.rect(64 - w / 2, 114 + y, w, 1, y === 0 ? K.water[3] : K.water[1 + (y > 2 ? 0 : 1)]); }
+        P.px(60 + ((P.t >> 2) % 6), 116, K.waterHi, true);
+        [[56, 116], [57, 115], [71, 115], [72, 116]].forEach(function (p) { P.rect(p[0], p[1] - 3, 1, 3, K.greenDark); P.px(p[0], p[1] - 4, K.green); });
+      } },
+    { id: 'grove', at: 28, name: 'a palm grove', z: 57, draw: function (P) { palm(P, 28, 110, 15, 1); palm(P, 23, 106, 10, 2); palm(P, 104, 112, 13, 3); } },
+    { id: 'fire', at: 36, name: 'a campfire', z: 62, draw: function (P) {
+        P.rect(77, 120, 6, 1, K.trunk); P.px(78, 119, K.trunkLight); P.px(81, 119, K.trunkLight);
+        var f = P.t % 3;
+        P.rect(78, 117 - f % 2, 4, 2, '#ff9b2f', true); P.rect(79, 115 - f, 2, 3, '#ffd34f', true); P.px(79 + (f === 1), 114 - f, '#fff1a8', true);
+      } },
+    { id: 'windtower', at: 45, name: 'a wind-tower house', z: 40, draw: function (P) {
+        P.rect(55, 84, 11, 8, K.stone[1]); P.rect(55, 84, 1, 8, K.stone[0]); P.rect(62, 84, 4, 8, K.stone[2]); P.rect(55, 83, 11, 1, K.stone[3]);
+        P.rect(57, 76, 4, 7, K.stone[1]); P.rect(60, 76, 1, 7, K.stone[2]); P.rect(56, 75, 6, 1, K.stone[3]);
+        P.px(58, 78, K.stone[3]); P.px(58, 80, K.stone[3]); P.px(59, 78, K.stone[3]); P.px(59, 80, K.stone[3]);
+        P.rect(59, 88, 2, 4, K.tentDark); P.px(57, 86, K.winDark); P.px(64, 86, K.winDark);
+      } },
+    { id: 'well', at: 55, name: 'a well', z: 59, draw: function (P) {
+        P.rect(48, 117, 6, 4, K.stone[2]); P.rect(48, 117, 6, 1, K.stone[0]); P.rect(48, 113, 1, 4, K.trunk); P.rect(53, 113, 1, 4, K.trunk); P.rect(48, 112, 6, 1, K.trunkLight);
+        P.rect(51, 113, 1, 2 + (P.t >> 3) % 2, K.cable);
+      } },
+    { id: 'creek', at: 70, name: 'the creek', z: 30, draw: null },
+    { id: 'dhow', at: 85, name: 'a dhow on the creek', z: 35, draw: function (P) {
+        var b = (P.t >> 3) % 2, x = 68;
+        P.rect(x, 104 + b, 10, 1, K.trunk); P.rect(x + 1, 105 + b, 8, 1, K.coconut); P.px(x - 1, 103 + b, K.trunk); P.px(x + 10, 103 + b, K.trunk);
+        P.rect(x + 5, 97 + b, 1, 7, K.coconut);
+        for (var i = 0; i < 6; i++) P.rect(x + 6, 97 + b + i, Math.max(1, 5 - i), 1, i % 2 ? '#efe3c8' : '#fbf3de');
+      } },
+    { id: 'fort', at: 100, name: 'an old fort', z: 41, draw: function (P) {
+        P.rect(12, 83, 15, 9, K.stone[1]); P.rect(23, 83, 4, 9, K.stone[2]);
+        for (var x = 12; x < 27; x += 2) P.px(x, 82, K.stone[1]);
+        P.rect(11, 78, 5, 14, K.stone[0]); P.rect(14, 78, 2, 14, K.stone[2]);
+        for (x = 11; x < 16; x += 2) P.px(x, 77, K.stone[0]);
+        P.rect(18, 88, 3, 4, K.tentDark); P.px(19, 87, K.tentDark); P.px(13, 81, K.winDark);
+      } },
+    { id: 'mosque', at: 130, name: 'a mosque', z: 42, draw: function (P) {
+        P.rect(84, 85, 15, 7, K.stone[0]); P.rect(95, 85, 4, 7, K.stone[1]); P.rect(84, 84, 15, 1, K.stone[2]);
+        P.disc(91, 84, 5, K.dome, false, true); P.rect(93, 80, 3, 4, K.domeShade); P.rect(91, 77, 1, 2, K.gold[3]); P.px(92, 77, K.gold[3]);
+        P.rect(101, 70, 2, 22, K.stone[0]); P.px(102, 70, K.stone[2]); P.rect(100, 75, 4, 1, K.stone[2]); P.px(101, 69, K.dome); P.px(101, 68, K.gold[3]);
+        P.rect(88, 88, 2, 4, K.tentDark); P.rect(93, 88, 2, 4, K.tentDark);
+        if (P.dusk) { P.px(101, 74, K.lit, true); P.px(89, 87, K.lit, true); }
+      } },
+    { id: 'souk', at: 170, name: 'a souk', z: 43, draw: function (P) {
+        P.rect(30, 86, 20, 6, K.stone[1]); P.rect(30, 85, 20, 1, K.stone[3]);
+        for (var x = 31; x < 49; x += 4) { P.rect(x, 89, 2, 3, K.tentDark); P.px(x, 88, K.stone[2]); }
+        for (x = 30; x < 50; x++) P.px(x, 86, ['#e5534b', '#f2efe8', '#2f9e9a', '#f2efe8'][(x >> 1) % 4]);
+      } },
+    { id: 'dates', at: 220, name: 'date palms by the water', z: 56, draw: function (P) { palm(P, 16, 97, 13, 1); palm(P, 111, 97, 13, 0); } },
+    { id: 'boulevard', at: 280, name: 'a boulevard with trees', z: 32, draw: null },
+    { id: 'lamps', at: 350, name: 'street lamps', z: 33, draw: function (P) {
+        for (var x = 14; x < 118; x += 16) { P.rect(x, 90, 1, 6, K.steel[3]); P.px(x + 1, 90, P.dusk ? K.lit : K.steel[2], P.dusk); }
+      } },
+    { id: 'apartments', at: 430, name: 'the first apartment blocks', z: 20, draw: function (P) {
+        tower(P, 34, 9, 18, K.stone, { floors: 3 }); tower(P, 70, 8, 22, K.stone, { floors: 3 });
+      } },
+    { id: 'hotel', at: 510, name: 'a hotel', z: 21, draw: function (P) {
+        tower(P, 104, 10, 28, K.teal, { floors: 3, band: 9 }); P.rect(106, 63, 6, 1, K.teal[3]); P.rect(108, 61, 2, 2, K.teal[2]);
+      } },
+    { id: 'cranes', at: 600, name: 'cranes: the first skyscraper is going up', z: 0, draw: null },
+    { id: 'office', from: 600, at: 900, name: 'a glass office tower', z: 18, draw: function (P, pct) {
+        building(P, 22, 8, 38, pct, function (h) { tower(P, 22, 8, h, K.glass, { glassy: true }); });
+      } },
+    { id: 'yacht', at: 1050, name: 'a yacht', z: 36, draw: function (P) {
+        var b = ((P.t >> 3) + 1) % 2, x = 22;
+        P.rect(x, 104 + b, 12, 2, K.white, true); P.rect(x + 2, 106 + b, 9, 1, K.steel[1]); P.rect(x + 3, 102 + b, 6, 2, K.white, true); P.rect(x + 4, 103 + b, 4, 1, K.glass[2]);
+        P.px(x + 6, 101 + b, K.steel[2]);
+      } },
+    { id: 'marinaA', from: 900, at: 1200, name: 'the first marina tower', z: 16, draw: function (P, pct) {
+        building(P, 46, 7, 44, pct, function (h) { tower(P, 46, 7, h, K.steel, { band: 6 }); });
+      } },
+    { id: 'metro', at: 1300, name: 'the metro', z: 34, draw: function (P) {
+        P.rect(8, 87, 112, 1, K.steel[3]);
+        for (var x = 14; x < 120; x += 14) P.rect(x, 88, 1, 4, K.steel[2]);
+        var tx = Math.round(((P.t * 1.2) % 170) - 30);
+        P.rect(tx, 84, 14, 3, K.white, true); P.rect(tx, 85, 14, 1, '#d9534f', true); P.rect(tx + 13, 84, 1, 2, K.glass[2], true);
+        for (var w = tx + 1; w < tx + 13; w += 3) P.px(w, 84, P.dusk ? K.lit : K.glass[1], P.dusk);
+      } },
+    { id: 'marinaB', from: 1150, at: 1400, name: 'a second marina tower', z: 15, draw: function (P, pct) {
+        building(P, 78, 7, 48, pct, function (h) { tower(P, 78, 7, h, K.glass, { glassy: true, band: 8 }); });
+      } },
+    { id: 'marinaC', from: 1350, at: 1600, name: 'a third marina tower', z: 17, draw: function (P, pct) {
+        building(P, 112, 7, 34, pct, function (h) { tower(P, 112, 7, h, K.steel, {}); });
+      } },
+    { id: 'mall', at: 1800, name: 'a shopping mall', z: 25, draw: function (P) {
+        P.rect(52, 84, 26, 8, K.glass[1]); P.rect(52, 84, 26, 1, K.white); P.rect(70, 84, 8, 8, K.glass[2]);
+        for (var x = 53; x < 77; x += 3) P.rect(x, 86, 2, 4, P.dusk ? K.lit : K.glass[0], P.dusk);
+        P.rect(63, 82, 4, 2, K.glass[2]);
+      } },
+    { id: 'twist', from: 1650, at: 2100, name: 'a twisting tower', z: 12, draw: function (P, pct) {
+        building(P, 94, 7, 56, pct, function (h) {
+          tower(P, 94, 7, h, K.teal, { floors: 2 });
+          for (var y = G - h; y < G; y += 4) { var s = [0, 1, 2, 1][((y - G) / 4 | 0) & 3]; P.rect(94 + s, y, 1, 4, K.teal[0]); }
+        });
+      } },
+    { id: 'island', at: 2300, name: 'a palm-shaped island', z: 37, draw: function (P) {
+        P.rect(90, 104, 18, 1, K.sandMid); P.rect(98, 101, 2, 6, K.sandMid);
+        [[-7, -1], [-5, -2], [7, -1], [5, -2], [-6, 1], [6, 1]].forEach(function (d) { P.line(99, 104, 99 + d[0], 104 + d[1], K.green); });
+        P.px(99, 103, K.greenDark);
+      } },
+    { id: 'clusterA', from: 2100, at: 2500, name: 'a skyscraper', z: 10, draw: function (P, pct) {
+        building(P, 8, 8, 40, pct, function (h) { tower(P, 8, 8, h, K.steel, { band: 5 }); spire(P, 11, G - h, 4); });
+      } },
+    { id: 'heli', at: 2650, name: 'a helicopter', z: 91, sky: true, draw: function (P) {
+        var x = 30 + Math.round(4 * Math.sin(P.t / 30)), y = 40 + Math.round(Math.sin(P.t / 7));
+        P.rect(x, y, 4, 2, K.red, true); P.rect(x + 4, y, 4, 1, K.red, true); P.px(x + 1, y, K.glass[0], true);
+        P.rect(x - 2 + (P.t % 2) * 2, y - 1, 6, 1, K.ink, true); P.rect(x, y + 2, 5, 1, K.ink, true);
+      } },
+    { id: 'clusterB', from: 2350, at: 2800, name: 'a tall glass skyscraper', z: 9, draw: function (P, pct) {
+        building(P, 85, 8, 62, pct, function (h) { tower(P, 85, 8, h, K.glass, { glassy: true }); P.rect(86, G - h - 3, 6, 3, K.glass[2]); spire(P, 89, G - h - 3, 5); });
+      } },
+    { id: 'wheel', at: 2950, name: 'an observation wheel', z: 22, draw: function (P) {
+        var cx = 25, cy = 72, r = 11, a0 = P.t / 40;
+        for (var a = 0; a < 64; a++) { var q = a / 64 * Math.PI * 2; P.px(cx + Math.round(Math.cos(q) * r), cy + Math.round(Math.sin(q) * r), K.white, true); }
+        for (var s = 0; s < 8; s++) {
+          var q2 = a0 + s * Math.PI / 4, ex = cx + Math.cos(q2) * r, ey = cy + Math.sin(q2) * r;
+          P.line(cx, cy, ex, ey, K.steel[1]);
+          P.rect(Math.round(ex) - 1, Math.round(ey), 2, 2, ['#e5534b', '#2f9e9a', '#e9c46a', '#7fa8d8'][s % 4], true);
+        }
+        P.line(cx, cy, cx - 6, G - 1, K.steel[3]); P.line(cx, cy, cx + 6, G - 1, K.steel[3]);
+      } },
+    { id: 'clusterC', from: 2700, at: 3100, name: 'a third skyscraper', z: 11, draw: function (P, pct) {
+        building(P, 39, 7, 54, pct, function (h) { tower(P, 39, 7, h, K.gold, { floors: 3, band: 10 }); P.rect(40, G - h - 2, 5, 2, K.gold[2]); });
+      } },
+    { id: 'plane', at: 3300, name: 'planes in the sky', z: 92, sky: true, draw: function (P) {
+        var x = Math.round((P.t * 0.9) % 180) - 25, y = 22;
+        P.rect(x, y, 7, 1, K.white, true); P.px(x + 7, y, K.steel[1], true); P.rect(x + 3, y - 1, 2, 1, K.white, true); P.rect(x + 2, y + 1, 3, 1, K.steel[1], true); P.px(x, y - 1, K.white, true);
+        if ((P.t >> 2) % 2) P.px(x + 4, y + 1, K.red, true);
+        for (var i = 1; i < 10; i += 2) P.px(x - i - 1, y, '#ffffff', true);
+      } },
+    { id: 'fountain', at: 3600, name: 'the dancing fountain', z: 38, draw: function (P) {
+        for (var i = 0; i < 7; i++) {
+          var h = 3 + Math.round(4 + 4 * Math.sin(P.t / 3 + i * 0.9));
+          P.rect(50 + i * 2, 101 - h, 1, h, P.dusk ? (i % 2 ? '#ffe9a8' : '#d9f4ff') : '#e9f8ff', true);
+          P.px(50 + i * 2, 100 - h, K.white, true);
+        }
+      } },
     { id: 'halfway', at: 3800, name: 'the tallest tower reaches halfway', z: 0, draw: null },
     { id: 'golden', at: 4300, name: 'golden hour over the city', z: 0, draw: null },
-    { id: 'tallest', from: 3000, at: 4600, name: 'the tallest tower', z: 1, draw: function (ctx) {
-      // clustered columns stepping up to a central spire, rising together while it's built
-      var p = Math.max(0, Math.min(1, (ctx.w - 3000) / 1600));
-      var cols = [[-50, 22, 250], [-38, 24, 360], [-26, 24, 480], [-14, 28, 600], [10, 24, 530], [22, 24, 410], [34, 22, 300]];
-      var out = '';
-      cols.slice().sort(function (a, b) { return b[2] - a[2]; }).forEach(function (c) {
-        out += column(CX + c[0], c[1], Math.max(10, Math.round(c[2] * p)), { L: c[0] < 0 ? C.steelL : '#7383a0', R: c[0] < 0 ? '#6c7a95' : C.steelR, bands: 115, round: 8, mode: ctx.mode });
-      });
-      if (p >= 1) return out + r(CX - 3, G - 650, 6, 52, C.steelTop) + '<line x1="' + CX + '" y1="' + (G - 650) + '" x2="' + CX + '" y2="' + (G - 690) + '" stroke="' + C.steelTop + '" stroke-width="2.5"/>' +
-        '<circle cx="' + CX + '" cy="' + (G - 690) + '" r="3" fill="#e5483b" class="blink"/>';
-      return out + crane(CX - 14, 28, Math.max(10, Math.round(600 * p)));
-    } },
-    { id: 'fireworks', at: FLUENT_WORDS, name: 'fireworks — you’re fluent!', z: 0, sky: true, draw: function () {
-      var out = '';
-      [[300, 300, '#f08c4a', 0], [712, 250, '#6fb1ff', 0.9], [380, 190, '#5fd28a', 1.7], [640, 150, '#c08bff', 2.4]].forEach(function (f) {
-        out += '<g class="burst" style="transform-origin:' + f[0] + 'px ' + f[1] + 'px;animation-delay:-' + f[3] + 's">';
-        for (var i = 0; i < 12; i++) {
-          var a = i * Math.PI / 6;
-          out += '<line x1="' + (f[0] + Math.cos(a) * 8) + '" y1="' + (f[1] + Math.sin(a) * 8) + '" x2="' + (f[0] + Math.cos(a) * 30) + '" y2="' + (f[1] + Math.sin(a) * 30) + '" stroke="' + f[2] + '" stroke-width="3.5" stroke-linecap="round"/>';
-        }
-        out += '</g>';
-      });
-      return out;
-    } }
+    { id: 'tallest', from: 3000, at: 4600, name: 'the tallest tower', z: 5, draw: function (P, pct) {
+        var full = 78;
+        building(P, 60, 9, full, pct, function (h) {
+          // stepped, tapering silver tower
+          var steps = [[60, 9, 0.30], [61, 7, 0.26], [62, 5, 0.22], [63, 3, 0.14], [63.5, 2, 0.08]], y = G, used = 0;
+          steps.forEach(function (s) {
+            var sh = Math.round(full * s[2]); if (used >= h) return; sh = Math.min(sh, h - used);
+            var top = y - sh;
+            P.rect(Math.floor(s[0]), top, s[1], sh, K.steel[1]); P.rect(Math.floor(s[0]), top, 1, sh, K.steel[0]);
+            P.rect(Math.floor(s[0]) + s[1] - Math.max(1, s[1] / 3 | 0), top, Math.max(1, s[1] / 3 | 0), sh, K.steel[2]);
+            for (var yy = top + 1; yy < y - 1; yy += 2) for (var xx = Math.floor(s[0]) + 1; xx < Math.floor(s[0]) + s[1] - 1; xx += 2) {
+              var k = hash(xx, yy) % 10;
+              if (P.dusk ? k < 5 : k < 2) P.px(xx, yy, P.dusk ? K.lit : K.winDay, P.dusk);
+            }
+            y = top; used += sh;
+          });
+          if (h >= full) spire(P, 64, y, 7);
+        });
+      } },
+    { id: 'fireworks', at: FLUENT, name: 'fireworks: you’re fluent!', z: 95, sky: true, draw: function (P) {
+        [[34, 30, 0], [92, 22, 9], [70, 40, 17]].forEach(function (b) {
+          var f = (P.t + b[2]) % 26; if (f > 12) return;
+          var r = Math.min(8, f), col = ['#ffd76a', '#ff8fb1', '#8fe3ff'][b[2] % 3];
+          if (f < 3) { P.px(b[0], b[1] + 10 - f * 3, '#fff3c4', true); return; }
+          for (var a = 0; a < 12; a++) {
+            var q = a / 12 * Math.PI * 2;
+            if (f < 10 || a % 2) P.px(b[0] + Math.round(Math.cos(q) * r), b[1] + Math.round(Math.sin(q) * r * 0.9), col, true);
+            if (r > 3) P.px(b[0] + Math.round(Math.cos(q) * (r - 3)), b[1] + Math.round(Math.sin(q) * (r - 3) * 0.9), '#fff3c4', true);
+          }
+        });
+      } }
   ];
 
-  var uid = 0;
-  function visibleAt(e, w) { return w >= (e.from != null ? e.from : e.at); }
+  function has(w, id) { var e = EL.find(function (x) { return x.id === id; }); return w >= e.at; }
 
-  // words: the learner's word count · opts.preview: show the finished city · opts.seen: ids already shown (others rise in)
+  // ── draw one frame ──
+  function draw(ctx, words, t, fresh) {
+    fresh = fresh || [];
+    function shown(e) { return fresh.indexOf(e.id) === -1 || t % 4 < 2; } // new things blink in
+    var dusk = has(words, 'golden'), P = new Painter(ctx, dusk, t);
+    ctx.clearRect(0, 0, S, S);
+
+    // sky in bands, with a dithered row between bands
+    var sky = dusk ? K.skyDusk : K.skyDay, bh = Math.ceil(G / sky.length);
+    for (var i = 0; i < sky.length; i++) {
+      P.rect(0, i * bh, S, bh, sky[i], true);
+      if (i) for (var x = (i % 2); x < S; x += 2) P.px(x, i * bh, sky[i - 1], true);
+    }
+    // sun
+    if (dusk) { P.disc(98, 66, 9, K.sunDusk, true); P.disc(98, 66, 6, K.sunDuskCore, true); for (var y = 60; y < 76; y += 3) P.rect(88, y, 21, 1, sky[5], true); }
+    else {
+      var pulse = (t >> 3) % 2;
+      P.disc(100, 22, 6, K.sun, true); P.disc(100, 22, 4, K.sunCore, true);
+      [[0, -9], [0, 9], [-9, 0], [9, 0], [-6, -6], [6, -6], [-6, 6], [6, 6]].forEach(function (d) { P.px(100 + d[0] + Math.sign(d[0]) * pulse, 22 + d[1] + Math.sign(d[1]) * pulse, K.sun, true); });
+    }
+    // clouds drift
+    [[10, 18, 0.12], [70, 36, 0.08], [40, 10, 0.05]].forEach(function (c, n) {
+      var cx = Math.round((c[0] + t * c[2]) % 160) - 20, cy = c[1], col = dusk ? K.cloudDusk : K.cloud, sh = dusk ? K.cloudDuskShade : K.cloudShade;
+      P.rect(cx, cy, 14 - n * 2, 3, col, true); P.rect(cx + 3, cy - 2, 6, 2, col, true); P.rect(cx + 8 - n, cy - 1, 4, 1, col, true); P.rect(cx + 1, cy + 3, 12 - n * 2, 1, sh, true);
+    });
+    // far dunes
+    for (x = 0; x < S; x++) {
+      var dh = Math.round(4 + 3 * Math.sin(x / 13) + 2 * Math.sin(x / 5.3 + 1));
+      P.rect(x, G - dh, 1, dh, (x + dh) % 7 === 0 ? K.duneFarShade : K.duneFar);
+      P.px(x, G - dh, K.duneFarShade);
+    }
+    // sky things that sit behind the city (falcon, heli, plane, fireworks are drawn last)
+    var list = EL.filter(function (e) { return e.draw && words >= (e.from != null ? e.from : e.at) && shown(e); });
+    list.filter(function (e) { return !e.sky && e.z < 30; }).sort(function (a, b) { return a.z - b.z; }).forEach(function (e) {
+      var pct = e.from != null ? Math.min(1, (words - e.from) / (e.at - e.from)) : 1; e.draw(P, pct);
+    });
+
+    // ground: promenade (sand → boulevard), creek (sand → water), shore
+    var blvd = has(words, 'boulevard'), creek = has(words, 'creek');
+    if (blvd) {
+      P.rect(0, G, S, 3, K.walk); P.rect(0, G + 3, S, 3, K.road);
+      for (x = (t >> 1) % 6; x < S; x += 6) P.rect(x, G + 4, 3, 1, K.roadLine);
+      // cars along the boulevard
+      [[0, K.red, 1.4], [50, K.glass[1], 1.1], [95, '#f2efe8', 1.7]].forEach(function (c) {
+        var cxp = Math.round((c[0] + t * c[2]) % 150) - 10; P.rect(cxp, G + 3, 4, 2, c[1], true); P.px(cxp + 1, G + 3, K.glass[0], true);
+        if (dusk) P.px(cxp + 4, G + 4, K.lit, true);
+      });
+      for (x = 6; x < S; x += 12) { P.rect(x, G - 1, 1, 2, K.trunk); P.rect(x - 1, G - 4, 3, 3, K.green); P.px(x + 1, G - 4, K.greenDark); }
+    } else {
+      P.rect(0, G, S, 6, K.sandMid); for (x = 0; x < S; x += 3) P.px(x, G, K.sand);
+    }
+    var wy = G + 6;
+    if (creek) {
+      for (var row = 0; row < 11; row++) P.rect(0, wy + row, S, 1, K.water[Math.min(3, (row * 4 / 11) | 0)], dusk && false);
+      for (var s = 0; s < 18; s++) {
+        var sx = (hash(s, 7) % S + Math.round(t * (0.3 + (s % 3) * 0.2))) % S, sy = wy + 1 + hash(s, 3) % 9;
+        P.rect(sx, sy, 2 + s % 3, 1, s % 5 ? K.waterHi : K.waterFoam);
+      }
+      if (dusk) for (var ry = wy; ry < wy + 11; ry += 2) P.rect(93 + ((ry + (t >> 2)) % 3), ry, 9 - (ry - wy) / 2, 1, '#ffb27a', true);
+    } else {
+      P.rect(0, wy, S, 11, K.sand); for (x = 0; x < S; x += 2) P.px(x, wy + 4 + ((x >> 3) % 2), K.sandMid);
+    }
+    // shore
+    var sh0 = wy + 11;
+    P.rect(0, sh0, S, S - sh0, K.sand); P.rect(0, sh0, S, 1, K.sandDark);
+    for (x = 0; x < S; x++) { if (hash(x, 9) % 11 === 0) P.px(x, sh0 + 3 + hash(x, 2) % 8, K.sandMid); if (hash(x, 5) % 17 === 0) P.px(x, sh0 + 2 + hash(x, 1) % 9, K.sandLight); }
+
+    list.filter(function (e) { return !e.sky && e.z >= 30; }).sort(function (a, b) { return a.z - b.z; }).forEach(function (e) { e.draw(P, 1); });
+    list.filter(function (e) { return e.sky; }).sort(function (a, b) { return a.z - b.z; }).forEach(function (e) { e.draw(P, 1); });
+
+    // clip to the circle, pixel-perfect, with a two-tone rim
+    var img = ctx.getImageData(0, 0, S, S), d = img.data, rim = hexToRgb('#ffffff'), rim2 = hexToRgb(dusk ? '#c9b6d6' : '#e7dcc1');
+    for (y = 0; y < S; y++) for (x = 0; x < S; x++) {
+      var dd = Math.sqrt((x - CX) * (x - CX) + (y - CY) * (y - CY)), o = (y * S + x) * 4;
+      if (dd > RAD + 1) d[o + 3] = 0;
+      else if (dd > RAD) { d[o] = rim2[0]; d[o + 1] = rim2[1]; d[o + 2] = rim2[2]; d[o + 3] = 255; }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+
+  // ── the dashboard API ──
+  function visibleAt(e, w) { return w >= (e.from != null ? e.from : e.at); }
+  // words: the learner's word count · opts.preview: the finished city · opts.seen: ids already shown (new ones blink in)
   function render(words, opts) {
     opts = opts || {};
-    var w = opts.preview ? FLUENT_WORDS : words;
-    var mode = w >= FLUENT_WORDS ? 2 : w >= 4300 ? 1 : 0;
-    var ctx = { w: w, mode: mode };
-    var visible = ELEMENTS.filter(function (e) { return visibleAt(e, w); });
-    var water = visible.some(function (e) { return e.water; });
-    var plate = visible.some(function (e) { return e.plate; });
+    var w = opts.preview ? FLUENT : words;
+    var visible = EL.filter(function (e) { return visibleAt(e, w); });
     var seen = opts.seen || null;
-    var id = 'city' + (++uid);
-
-    var skyFill = mode === 2 ? C.skyNight : mode === 1 ? 'url(#' + id + 'g)' : C.sky;
-    var svg = '<svg class="city-svg" viewBox="100 60 800 860" role="img" aria-label="Your city: ' + ELEMENTS.filter(function (e) { return w >= e.at; }).length + ' of ' + ELEMENTS.length + ' levels">' +
-      '<defs><clipPath id="' + id + 'c"><circle cx="' + CX + '" cy="' + CY + '" r="' + R + '"/></clipPath>' +
-      '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0.2" stop-color="' + C.goldTop + '"/><stop offset="1" stop-color="' + C.goldBottom + '"/></linearGradient></defs>' +
-      '<circle cx="' + CX + '" cy="' + CY + '" r="' + R + '" fill="' + skyFill + '"/>';
-
-    // sky layer, clipped to the circle: sun/moon, stars, clouds, things that fly
-    var sky = '';
-    if (mode === 2) {
-      for (var s = 0; s < 44; s++) {
-        var sx = 150 + hash(s, 7) % 700, sy = 110 + hash(s, 13) % 420;
-        sky += '<circle cx="' + sx + '" cy="' + sy + '" r="' + (1 + hash(s, 3) % 2) + '" fill="#ffffff" class="twinkle" style="animation-delay:-' + (s % 5) * 0.7 + 's"/>';
-      }
-      sky += '<circle cx="300" cy="420" r="34" fill="' + C.moon + '"/><circle cx="314" cy="410" r="30" fill="' + C.skyNight + '"/>';
-    } else {
-      sky += '<circle cx="300" cy="' + (mode ? 640 : 560) + '" r="' + (mode ? 46 : 40) + '" fill="' + (mode ? C.sunset : C.sun) + '" class="sun" style="transform-origin:300px ' + (mode ? 640 : 560) + 'px"/>';
-    }
-    sky += '<g opacity="' + (mode === 2 ? 0.18 : mode ? 0.75 : 0.95) + '">' + cloud(380, 250, 1, 95, 10) + cloud(640, 180, 0.8, 120, 70) + cloud(300, 380, 0.65, 80, 40) + '</g>';
-    var skyEls = '', city = '', front = '';
-    var order = visible.filter(function (e) { return e.draw; }).map(function (e) { return { e: e, i: ELEMENTS.indexOf(e) }; });
-    order.sort(function (a, b) { return a.e.z - b.e.z || a.i - b.i; });
-    order.forEach(function (o) {
-      var isNew = seen && seen.indexOf(o.e.id) === -1;
-      var g = '<g class="el' + (isNew ? ' new' : '') + '">' + o.e.draw(ctx) + '</g>';
-      if (o.e.sky) skyEls += g; else if (o.e.z >= 30) front += g; else city += g;
-    });
-    svg += '<g clip-path="url(#' + id + 'c)">' + sky + skyEls + '</g>';
-
-    // dunes spill out of the circle at the bottom
-    svg += '<path d="M380,880 Q480,770 600,700 Q700,750 880,880 Z" fill="' + C.dune + '"/>' +
-      '<path d="M600,700 Q640,760 700,800 Q660,770 640,745 Z" fill="' + C.duneShade + '" opacity="0.7"/>' +
-      '<path d="M120,880 Q240,790 352,722 Q430,770 540,880 Z" fill="' + C.dune + '"/>' +
-      '<path d="M352,722 Q330,744 314,770 Q300,792 290,800 Q340,786 352,762 Q342,780 360,770 Q356,742 366,730 Z" fill="' + C.duneShade + '"/>' +
-      '<path d="M120,880 Q240,790 352,722 Q260,800 230,880 Z" fill="' + C.duneShade + '" opacity="0.55"/>';
-    if (plate) svg += r(282, G - 2, 436, 14, C.plate, ' rx="7"');
-    svg += city;
-    if (water) {
-      svg += r(150, 880, 700, 30, C.water, ' rx="15"') + '<g class="shimmer">';
-      [[200, 892], [330, 900], [470, 890], [600, 899], [690, 889]].forEach(function (p) {
-        svg += '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + (p[0] + 34) + '" y2="' + p[1] + '" stroke="' + C.waterLine + '" stroke-width="3" stroke-linecap="round"/>';
-      });
-      svg += '</g>';
-    }
-    svg += front + '</svg>';
-
-    var done = ELEMENTS.filter(function (e) { return w >= e.at; });
-    var building = ELEMENTS.filter(function (e) { return e.from != null && w >= e.from && w < e.at; }).map(function (e) {
+    var fresh = seen ? visible.filter(function (e) { return e.draw && seen.indexOf(e.id) === -1; }).map(function (e) { return e.id; }) : [];
+    var done = EL.filter(function (e) { return w >= e.at; });
+    var building = EL.filter(function (e) { return e.from != null && w >= e.from && w < e.at; }).map(function (e) {
       return { name: e.name, pct: Math.round(((w - e.from) / (e.at - e.from)) * 100) };
     });
+    var svg = '<canvas class="city-pix" width="' + S + '" height="' + S + '" data-words="' + w + '" data-fresh="' + fresh.join(',') + '" role="img" aria-label="Your city: ' + done.length + ' of ' + EL.length + ' levels"></canvas>';
+    setTimeout(animate, 0);
     return {
-      svg: svg, unlocked: done.length, total: ELEMENTS.length, building: building,
-      next: ELEMENTS.find(function (e) { return w < e.at; }), last: done[done.length - 1],
+      svg: svg, unlocked: done.length, total: EL.length, building: building,
+      next: EL.find(function (e) { return w < e.at; }), last: done[done.length - 1],
       visible: visible.map(function (e) { return e.id; })
     };
   }
 
-  window.CITY = { render: render, FLUENT_WORDS: FLUENT_WORDS, ELEMENTS: ELEMENTS };
+  // one timer draws every city canvas on the page; it stops by itself when none is left
+  var timer = null, frame = 0;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function tick() {
+    var cs = document.querySelectorAll('canvas.city-pix');
+    if (!cs.length) { clearInterval(timer); timer = null; return; }
+    if (document.hidden) return;
+    cs.forEach(function (c) {
+      if (!c._born) { c._born = frame; }
+      var fresh = c.getAttribute('data-fresh'); fresh = fresh ? fresh.split(',') : [];
+      draw(c.getContext('2d'), +c.getAttribute('data-words'), still ? 0 : frame - c._born, !still && frame - c._born < 24 ? fresh : []);
+    });
+    frame++;
+  }
+  function animate() {
+    tick();
+    if (still || timer) return;
+    timer = setInterval(tick, 125);
+  }
+
+  window.CITY = { render: render, FLUENT_WORDS: FLUENT, ELEMENTS: EL, draw: draw };
 })();

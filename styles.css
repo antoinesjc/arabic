@@ -116,6 +116,7 @@ button { cursor: pointer; }
 .city { padding: 20px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; }
 .city-frame { flex: 0 1 380px; min-width: 240px; margin: 0 auto; }
 .city-svg { display: block; width: 100%; height: auto; }
+.city-pix { display: block; width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; image-rendering: crisp-edges; }
 .city-info { flex: 1 1 280px; display: flex; flex-direction: column; gap: 10px; }
 .city-info h2 { margin: 0; }
 .city-num { font-size: 36px; font-weight: 700; line-height: 1.2; }
