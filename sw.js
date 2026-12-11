@@ -2,7 +2,7 @@
    App files: network first (so updates arrive as soon as you're online), cache as fallback.
    Fonts and the sync library from other sites: cache first.
    Sync requests to Supabase are never cached. */
-var CACHE = 'arabic-v11';
+var CACHE = 'arabic-v12';
 var SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/words.js', 'js/cognates.js', 'js/countries.js', 'js/lessons.js', 'js/numbers.js', 'js/misbaha.js',
@@ -28,7 +28,8 @@ self.addEventListener('fetch', function (e) {
 
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then(function (res) {
+      // always ask the server (no-cache revalidates, so an unchanged file costs almost nothing)
+      fetch(req, { cache: 'no-cache' }).then(function (res) {
         if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
         return res;
       }).catch(function () {

@@ -1850,7 +1850,20 @@
 
   // offline support + home-screen install (only when served from the web, not from a local file)
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    // Look for a new version on start and whenever the app comes back to the foreground;
+    // when one takes over, reload once so the new files are used straight away.
+    var hadController = !!navigator.serviceWorker.controller, reloaded = false;
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        reg.update().catch(function () {});
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) reg.update().catch(function () {}); });
+      }).catch(function () {});
+    });
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadController) { hadController = true; return; } // first install: nothing to refresh
+      if (reloaded || route === 'study' || route === 'misbaha') return; // don't interrupt a session; next open picks it up
+      reloaded = true; location.reload();
+    });
   }
   if (isStandalone()) document.documentElement.classList.add('standalone');
 
