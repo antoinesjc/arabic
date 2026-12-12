@@ -448,7 +448,37 @@
 
   // Words from a conversation lesson join the deck (themes, Words page, flashcards) when the lesson is opened.
   // Numbers (w.always) are part of the vocabulary from the start, even the ones a lesson also teaches.
-  function isAvailable(w) { return w.always || !w.lesson || !!state.lessons.opened[w.lesson]; }
+  // Words a finished streak lesson teaches (its own new words + existing ones matching its vocabulary list).
+  var streakCoverMap = null;
+  function streakCover() {
+    if (streakCoverMap) return streakCoverMap;
+    var norm = function (t) { return strip(String(t)).replace(/[أإآٱ]/g, 'ا').replace(/[؟?]/g, '').trim(); };
+    var byForm = {};
+    WORDS.forEach(function (w) {
+      [w.ar].concat((w.forms || []).map(function (f) { return f[1]; })).forEach(function (f) {
+        if (/[\u0600-\u06FF]/.test(f)) { var k = norm(f); (byForm[k] = byForm[k] || []).indexOf(w) === -1 && byForm[k].push(w); }
+      });
+    });
+    streakCoverMap = {};
+    (window.STREAK || []).forEach(function (l) {
+      var list = WORDS.filter(function (w) { return w.streak === l.id; });
+      l.target_vocabulary.forEach(function (v) {
+        v.arabic.split(' / ').forEach(function (part) { (byForm[norm(part)] || []).forEach(function (w) { if (list.indexOf(w) === -1) list.push(w); }); });
+      });
+      streakCoverMap[l.id] = list;
+    });
+    return streakCoverMap;
+  }
+  function streakUnlocked(w) {
+    var c = streakCover();
+    return Object.keys(state.streak.done).some(function (id) { return (c[id] || []).indexOf(w) > -1; });
+  }
+  function isAvailable(w) {
+    if (w.always) return true;
+    if (w.lesson && state.lessons.opened[w.lesson]) return true;
+    if (!w.lesson && !w.streak) return true;
+    return streakUnlocked(w);
+  }
   function availWords() { return WORDS.filter(isAvailable); }
   // New-word order: words from opened lessons first (lesson by lesson), then the rest of the deck.
   function newOrder() {
@@ -456,9 +486,12 @@
     (window.LESSONS || []).forEach(function (l) {
       if (state.lessons.opened[l.id]) l.words.forEach(function (x) { if (BY_ID[x.id]) first.push(BY_ID[x.id]); });
     });
+    (window.STREAK || []).forEach(function (l) {          // then the words of finished streak lessons
+      if (state.streak.done[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
+    });
     var seen = {};
     first.forEach(function (w) { seen[w.id] = 1; });
-    return first.concat(NEW_ORDER.filter(function (w) { return (!w.lesson || w.always) && !seen[w.id]; }));
+    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak) || w.always) && !seen[w.id]; }));
   }
 
   function wordStatus(w) {
@@ -1539,11 +1572,15 @@
     var acc = Math.round((SP.total - mistakes) / SP.total * 100);
     var xp = XP_LESSON + (mistakes ? 0 : XP_PERFECT);
     var before = streakDays(), todayBefore = !!state.streak.days[dayKey()];
+    var wasAvail = {};
+    (streakCover()[l.id] || []).forEach(function (w) { wasAvail[w.id] = isAvailable(w); });
     state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + xp;
     var prev = state.streak.done[l.id];
     state.streak.done[l.id] = { at: prev ? prev.at : Date.now(), best: Math.max(prev ? prev.best : 0, acc), xp: (prev ? prev.xp : 0) + xp };
     save();
-    SP.result = { xp: xp, acc: acc, mistakes: mistakes, days: streakDays(), grew: !todayBefore, before: before };
+    var cover = streakCover()[l.id] || [];
+    var added = prev ? 0 : cover.filter(function (w) { return !wasAvail[w.id]; }).length;
+    SP.result = { xp: xp, acc: acc, mistakes: mistakes, days: streakDays(), grew: !todayBefore, before: before, added: added };
   }
   function renderSLEnd() {
     var r = SP.result, l = SP.l, next = SL[SL.indexOf(l) + 1];
@@ -1558,6 +1595,7 @@
           '<div><span class="muted small">' + (r.mistakes ? 'Fixed' : 'Mistakes') + '</span><b>' + r.mistakes + '</b></div>' +
         '</div>' +
         (r.mistakes ? '' : '<div class="pill pill-done">Perfect lesson: +' + XP_PERFECT + ' bonus XP</div>') +
+        (r.added ? '<p class="small" style="margin:4px 0 0">' + r.added + ' new word' + (r.added === 1 ? '' : 's') + ' added to your Words page and flashcards.</p>' : '') +
       '</div>' +
       '<div class="sl-foot">' +
         (next ? '<a class="btn primary big sl-main" href="#/streak?id=' + next.id + '">Next: ' + esc(next.lesson_title) + '</a>' : '') +

@@ -36,7 +36,8 @@ account & sync, backup, and install help.
   target vocabulary + 10 exercises of four types: multiple choice, word bank, fill in the blank, translate into Arabic).
   Each answer gets instant feedback with a short explanation; missed exercises come back at the end. A lesson unlocks the next one,
   earns 10 XP (+5 for no mistakes), and one lesson a day keeps the streak going. Typed answers ignore vowels and alif/hamza spelling;
-  without an Arabic keyboard, “Use word tiles” turns a translation into tiles. The original dialogues are under the Dialogues tab.
+  without an Arabic keyboard, “Use word tiles” turns a translation into tiles. Finishing a lesson adds its words to the Words page and the
+  flashcards: the 10 words that weren’t in the database yet (defined in `js/streak.js`) and the existing ones it teaches. The original dialogues are under the Dialogues tab.
 - **Misbaha**: a hanging string of 10 beads around a big centre bead. You get a full sentence built only from words
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
   The screen fits without scrolling; the sentence card folds down to just the Arabic (tap “Transliteration, meaning & words” to open it).

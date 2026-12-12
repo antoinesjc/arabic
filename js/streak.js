@@ -13,6 +13,54 @@
   var D = 'Modern Standard Arabic (MSA)', L = 'A1 Beginner';
   var MC = 'multiple_choice', WB = 'word_bank', FB = 'fill_blank', TR = 'translate_to_arabic';
 
+
+  // Words these lessons teach that weren't in the Words database yet. Like dialogue-lesson words, they join the
+  // Words page and the flashcards when their lesson is finished (field `streak`). Words a lesson teaches that already
+  // exist are unlocked at the same time (see streakCover in app.js).
+  var NEW = [
+    { id: 'sw-sabah', streak: 's1', theme: 'greetings', ar: 'صَبَاحُ الْخَيْرِ', tr: 'ṣabāḥu l-khayr', en: 'good morning', pos: 'expression',
+      forms: [['reply', 'صَبَاحُ النُّورِ', 'ṣabāḥu n-nūr']], root: 'ص ب ح · خ ي ر',
+      s: { ar: 'صَبَاحُ الْخَيْرِ يَا سَارَةُ!', tr: 'ṣabāḥu l-khayri yā Sāratu!', en: 'Good morning, Sara!' },
+      p: [['صَبَاحُ', 'ṣabāḥu', 'morning (of)', ''], ['الْخَيْرِ', 'l-khayri', 'the good', 'the reply swaps it for النُّورِ, “light”'], ['يَا سَارَةُ', 'yā Sāratu', 'Sara!', 'يَا comes before the name of the person you’re talking to']] },
+    { id: 'sw-ismuk', streak: 's2', theme: 'greetings', ar: 'مَا اسْمُكَ؟', tr: 'mā smuka?', en: 'what’s your name?', pos: 'question',
+      forms: [['to a woman', 'مَا اسْمُكِ؟', 'mā smuki?'], ['my name', 'اِسْمِي', 'ismī']], root: 'س م و',
+      s: { ar: 'مَا اسْمُكَ؟ — اِسْمِي أنطوان.', tr: 'mā smuka? — ismī Anṭwān.', en: 'What’s your name? — My name is Antoine.' },
+      p: [['مَا', 'mā', 'what', ''], ['اسْمُكَ', 'smuka', 'your name', 'ـكَ = your (to a man); ـكِ to a woman'], ['اِسْمِي', 'ismī', 'my name', 'ـِي = my; no word for “is”']] },
+    { id: 'sw-haluk', streak: 's3', theme: 'greetings', ar: 'كَيْفَ حَالُكَ؟', tr: 'kayfa ḥāluka?', en: 'how are you?', pos: 'question',
+      forms: [['to a woman', 'كَيْفَ حَالُكِ؟', 'kayfa ḥāluki?'], ['answer', 'بِخَيْرٍ، الْحَمْدُ لِلّٰهِ', 'bi-khayr, al-ḥamdu lillāh']], root: 'ح و ل',
+      s: { ar: 'كَيْفَ حَالُكَ الْيَوْمَ؟', tr: 'kayfa ḥāluka l-yawma?', en: 'How are you today?' },
+      p: [['كَيْفَ', 'kayfa', 'how', ''], ['حَالُكَ', 'ḥāluka', 'your state', 'حَال = state + ـكَ your'], ['الْيَوْمَ', 'l-yawma', 'today', '']] },
+    { id: 'sw-fi', streak: 's4', theme: 'little', ar: 'فِي', tr: 'fī', en: 'in, at', pos: 'preposition',
+      forms: [['in it (m. / f.)', 'فِيهِ / فِيهَا', 'fīhi / fīhā']], root: '—',
+      s: { ar: 'الْكِتَابُ فِي الْبَيْتِ.', tr: 'al-kitābu fi l-bayti.', en: 'The book is in the house.' },
+      p: [['الْكِتَابُ', 'al-kitābu', 'the book', ''], ['فِي', 'fi', 'in', 'its long ī is shortened before الْ'], ['الْبَيْتِ', 'l-bayti', 'the house', 'ends in ـِ after فِي']] },
+    { id: 'sw-hadha', streak: 's5', theme: 'little', ar: 'هٰذَا', tr: 'hādhā', en: 'this', pos: 'demonstrative · masculine',
+      forms: [['feminine', 'هٰذِهِ', 'hādhihi'], ['these (people)', 'هٰؤُلَاءِ', 'hāʾulāʾi'], ['usual spelling', 'هذا', 'hādhā']], root: '—',
+      s: { ar: 'هٰذَا بَيْتِي وَهٰذِهِ سَيَّارَتِي.', tr: 'hādhā baytī wa-hādhihi sayyāratī.', en: 'This is my house and this is my car.' },
+      p: [['هٰذَا', 'hādhā', 'this (m.)', 'بَيْت is masculine'], ['بَيْتِي', 'baytī', 'my house', ''], ['وَهٰذِهِ', 'wa-hādhihi', 'and this (f.)', 'سَيَّارَة ends in ة: feminine'], ['سَيَّارَتِي', 'sayyāratī', 'my car', 'ة becomes ت before ـِي']] },
+    { id: 'sw-halib', streak: 's8', theme: 'nature', ar: 'حَلِيب', tr: 'ḥalīb', en: 'milk', pos: 'noun · masculine',
+      forms: [['also', 'لَبَن', 'laban']], root: 'ح ل ب',
+      s: { ar: 'أَشْرَبُ الْقَهْوَةَ مَعَ الْحَلِيبِ.', tr: 'ashrabu l-qahwata maʿa l-ḥalībi.', en: 'I drink coffee with milk.' },
+      p: [['أَشْرَبُ', 'ashrabu', 'I drink', 'أَ = I'], ['الْقَهْوَةَ', 'l-qahwata', 'the coffee', 'ends in ـَ: what you drink'], ['مَعَ', 'maʿa', 'with', ''], ['الْحَلِيبِ', 'l-ḥalībi', 'the milk', 'from حَلَبَ “to milk”']] },
+    { id: 'sw-maa', streak: 's8', theme: 'little', ar: 'مَعَ', tr: 'maʿa', en: 'with', pos: 'preposition',
+      forms: [['with me', 'مَعِي', 'maʿī'], ['with you (m.)', 'مَعَكَ', 'maʿaka']], root: '—',
+      s: { ar: 'أَسْكُنُ مَعَ صَدِيقِي.', tr: 'askunu maʿa ṣadīqī.', en: 'I live with my friend.' },
+      p: [['أَسْكُنُ', 'askunu', 'I live', 'from سَكَنَ'], ['مَعَ', 'maʿa', 'with', 'as in مَعَ السَّلَامَةِ, “with safety”'], ['صَدِيقِي', 'ṣadīqī', 'my friend', '']] },
+    { id: 'sw-arabiyya', streak: 's9', theme: 'world', ar: 'الْعَرَبِيَّة', tr: 'al-ʿarabiyya', en: 'Arabic (language)', pos: 'noun · feminine',
+      forms: [['Arab, Arabic (adj.)', 'عَرَبِيّ', 'ʿarabiyy'], ['the Arabic language', 'اللُّغَة الْعَرَبِيَّة', 'al-lugha l-ʿarabiyya']], root: 'ع ر ب',
+      s: { ar: 'أَدْرُسُ اللُّغَةَ الْعَرَبِيَّةَ.', tr: 'adrusu l-lughata l-ʿarabiyyata.', en: 'I’m studying the Arabic language.' },
+      p: [['أَدْرُسُ', 'adrusu', 'I study', 'from دَرَسَ'], ['اللُّغَةَ', 'l-lughata', 'the language', 'لُغَة is feminine'], ['الْعَرَبِيَّةَ', 'l-ʿarabiyyata', 'Arabic', 'adjective: feminine like لُغَة']] },
+    { id: 'sw-aydan', streak: 's10', theme: 'little', ar: 'أَيْضًا', tr: 'ayḍan', en: 'also, too', pos: 'adverb',
+      forms: [['me too', 'أَنَا أَيْضًا', 'anā ayḍan']], root: 'أ ي ض',
+      s: { ar: 'أَتَكَلَّمُ الْفَرَنْسِيَّةَ أَيْضًا.', tr: 'atakallamu l-faransiyyata ayḍan.', en: 'I speak French too.' },
+      p: [['أَتَكَلَّمُ', 'atakallamu', 'I speak', 'from تَكَلَّمَ'], ['الْفَرَنْسِيَّةَ', 'l-faransiyyata', 'French', ''], ['أَيْضًا', 'ayḍan', 'too', 'usually at the end; said ayḍā before a pause']] },
+    { id: 'sw-kull', streak: 's10', theme: 'little', ar: 'كُلّ', tr: 'kull', en: 'every, all', pos: 'noun (used like “every”)',
+      forms: [['every day', 'كُلَّ يَوْمٍ', 'kulla yawm'], ['everyone', 'كُلُّ النَّاسِ', 'kullu n-nās']], root: 'ك ل ل',
+      s: { ar: 'أَشْرَبُ الشَّايَ كُلَّ يَوْمٍ.', tr: 'ashrabu sh-shāya kulla yawmin.', en: 'I drink tea every day.' },
+      p: [['أَشْرَبُ', 'ashrabu', 'I drink', ''], ['الشَّايَ', 'sh-shāya', 'the tea', ''], ['كُلَّ', 'kulla', 'every', 'with a singular noun: “every”; with a plural or “the”: “all”'], ['يَوْمٍ', 'yawmin', 'day', '']] }
+  ];
+  NEW.forEach(function (w) { window.WORDS.push(w); });
+
   window.STREAK = [
     // ───────────── 1 ─────────────
     { id: 's1', lesson_title: 'Hello and goodbye', title_ar: 'مَرْحَبًا', dialect: D, level: L,
