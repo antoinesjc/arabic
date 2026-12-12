@@ -33,6 +33,7 @@
     lv: { cards: {}, introduced: {} }, // Levantine sentences: kept apart, never counted in the word count / city
     lessons: { opened: {}, done: {} }, // conversation lessons: id → time first opened / marked done
     misbaha: { cur: null, count: 0, done: {}, days: {} }, // current sentence + reps; sentences finished; per-day totals
+    stories: { done: {} },       // story id → { at, best }
     streak: { done: {}, days: {} } // streak lessons: id → { at, best, xp }; day → XP earned that day
   };
 
@@ -63,6 +64,8 @@
       done: mb.done && typeof mb.done === 'object' ? mb.done : {}, days: mb.days && typeof mb.days === 'object' ? mb.days : {} };
     var sk = s.streak && typeof s.streak === 'object' ? s.streak : {};
     base.streak = { done: sk.done && typeof sk.done === 'object' ? sk.done : {}, days: sk.days && typeof sk.days === 'object' ? sk.days : {} };
+    var so = s.stories && typeof s.stories === 'object' ? s.stories : {};
+    base.stories = { done: so.done && typeof so.done === 'object' ? so.done : {} };
     // one-time switch to 2 new words a day (asked for in Nov 2026); later changes in Settings are kept
     if (!((s.settings || {}).perDayV >= 2)) { base.settings.newPerDay = 2; base.settings.perDayV = 2; }
     return base;
@@ -91,6 +94,8 @@
     }
     out.lessons = { opened: mergeFirst(a.lessons.opened, b.lessons.opened), done: mergeFirst(a.lessons.done, b.lessons.done) };
     out.misbaha.done = mergeCounts(a.misbaha.done, b.misbaha.done);
+    out.stories = { done: Object.assign({}, b.stories.done, a.stories.done) };
+    Object.keys(b.stories.done).forEach(function (k) { var x = a.stories.done[k], y = b.stories.done[k]; if (x) out.stories.done[k] = { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0) }; });
     out.streak = { days: mergeCounts(a.streak.days, b.streak.days), done: Object.assign({}, a.streak.done) };
     Object.keys(b.streak.done).forEach(function (k) {
       var x = out.streak.done[k], y = b.streak.done[k];
@@ -460,9 +465,9 @@
       });
     });
     streakCoverMap = {};
-    (window.STREAK || []).forEach(function (l) {
-      var list = WORDS.filter(function (w) { return w.streak === l.id; });
-      l.target_vocabulary.forEach(function (v) {
+    (window.STREAK || []).concat(window.STORIES || []).forEach(function (l) {
+      var list = WORDS.filter(function (w) { return w.streak === l.id || w.story === l.id; });
+      (l.target_vocabulary || l.vocabulary).forEach(function (v) {
         v.arabic.split(' / ').forEach(function (part) { (byForm[norm(part)] || []).forEach(function (w) { if (list.indexOf(w) === -1) list.push(w); }); });
       });
       streakCoverMap[l.id] = list;
@@ -471,12 +476,12 @@
   }
   function streakUnlocked(w) {
     var c = streakCover();
-    return Object.keys(state.streak.done).some(function (id) { return (c[id] || []).indexOf(w) > -1; });
+    return Object.keys(state.streak.done).concat(Object.keys(state.stories.done)).some(function (id) { return (c[id] || []).indexOf(w) > -1; });
   }
   function isAvailable(w) {
     if (w.always) return true;
     if (w.lesson && state.lessons.opened[w.lesson]) return true;
-    if (!w.lesson && !w.streak) return true;
+    if (!w.lesson && !w.streak && !w.story) return true;
     return streakUnlocked(w);
   }
   function availWords() { return WORDS.filter(isAvailable); }
@@ -489,9 +494,12 @@
     (window.STREAK || []).forEach(function (l) {          // then the words of finished streak lessons
       if (state.streak.done[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
     });
+    (window.STORIES || []).forEach(function (l) {
+      if (state.stories.done[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
+    });
     var seen = {};
     first.forEach(function (w) { seen[w.id] = 1; });
-    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak) || w.always) && !seen[w.id]; }));
+    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak && !w.story) || w.always) && !seen[w.id]; }));
   }
 
   function wordStatus(w) {
@@ -1613,16 +1621,171 @@
     }
   });
 
+  // ─────────────────────────── Stories ───────────────────────────
+  var STO = window.STORIES || [];
+  var STO_BY_ID = {};
+  STO.forEach(function (s, i) { s.n = i + 1; STO_BY_ID[s.id] = s; });
+  var XP_STORY = 10;
+
+  function viewStories() {
+    view.innerHTML = '<div class="stack" style="gap:22px">' + lessonTabs('stories') +
+      '<div class="muted small">Short stories in standard Arabic, read one sentence at a time with audio, a word-by-word breakdown and a few questions along the way. Finishing a story adds its words to your flashcards and keeps your streak going.</div>' +
+      '<div class="lesson-grid">' + STO.map(function (st) {
+        var d = state.stories.done[st.id];
+        return '<a class="lesson-card story-card' + (d ? ' st-done' : '') + '" href="#/story?id=' + st.id + '">' +
+          '<div class="lesson-top"><span class="label">Story ' + st.n + ' · ' + esc(st.level) + '</span><span class="pill' + (d ? ' pill-done' : '') + '">' + (d ? 'Read · ' + d.best + '%' : 'New') + '</span></div>' +
+          '<div class="lesson-title">' + esc(st.title) + '</div>' +
+          '<div class="ar lesson-ar" lang="ar">' + ar(st.title_ar) + '</div>' +
+          '<div class="small muted">' + esc(st.blurb) + '</div>' +
+          '<div class="small">' + st.sentences.length + ' sentences · ' + st.questions.length + ' questions</div>' +
+        '</a>';
+      }).join('') + '</div>' +
+      '<p class="muted small" style="margin:0">More stories are on the way.</p>' +
+    '</div>';
+  }
+
+  var SR = null; // reader: { st, steps, pos, ui, answered: {qi: chosenIndex}, missed: {}, tr, en }
+  function viewStory(params) {
+    var st = STO_BY_ID[params.id];
+    if (!st) { location.hash = '#/lessons?tab=stories'; return; }
+    var steps = [];
+    st.sentences.forEach(function (_, i) {
+      steps.push({ s: i });
+      st.questions.forEach(function (q, qi) { if (q.after === i) steps.push({ q: qi }); });
+    });
+    SR = { st: st, steps: steps, pos: 0, answered: {}, missed: {}, open: {}, en: {},
+      tr: state.settings.storyTr !== false, enAll: !!state.settings.storyEn, done: false };
+    renderStory();
+    speak(st.sentences[0].ar);
+  }
+  function storyLine(st, i) {
+    var x = st.sentences[i], showEn = SR.enAll || SR.en[i];
+    return '<div class="sr-line' + (SR.open[i] ? ' open' : '') + '" data-line="' + i + '">' +
+      '<div class="sr-row">' + speakBtn(x.ar, true) +
+        '<button class="sr-ar ar" lang="ar" data-bd="' + i + '" aria-expanded="' + !!SR.open[i] + '" title="Tap for the word-by-word breakdown">' + arS(x.ar) + '</button></div>' +
+      (SR.tr ? '<div class="sr-tr">' + trS(x.tr, x.ar) + '</div>' : '') +
+      (showEn ? '<div class="sr-en">' + esc(x.en) + '</div>' : '<button class="sr-reveal" data-en="' + i + '">Show translation</button>') +
+      (SR.open[i] ? '<div class="bd sr-bd">' + x.p.map(function (r) {
+        return '<div class="bd-row"><span class="ar" lang="ar">' + ar(r[0]) + '</span><span class="tr">' + esc(r[1]) + '</span>' +
+          '<span><strong>' + esc(r[2]) + '</strong>' + (r[3] ? '<span class="note">' + arMixed(r[3]) + '</span>' : '') + '</span></div>';
+      }).join('') + '</div>' : '') +
+    '</div>';
+  }
+  function storyQuestion(st, qi) {
+    var q = st.questions[qi], chosen = SR.answered[qi], solved = chosen === q.correct_index;
+    var tried = SR.tried && SR.tried[qi] || [];
+    return '<div class="sr-q' + (solved ? ' solved' : '') + '" data-q="' + qi + '">' +
+      '<div class="sr-q-head">Question</div>' +
+      '<div class="sr-q-prompt">' + esc(q.prompt) + '</div>' +
+      (q.arabic_context ? '<div class="sr-q-ar ar" lang="ar">' + arS(q.arabic_context) + '</div>' : '') +
+      '<div class="sl-options sr-opts">' + q.options.map(function (o, oi) {
+        var cls = oi === q.correct_index && solved ? ' right' : tried.indexOf(oi) > -1 ? ' wrong' : '';
+        return '<button class="sl-opt' + (isArabic(o) ? ' is-ar' : '') + cls + '" data-qo="' + oi + '"' + (solved || tried.indexOf(oi) > -1 ? ' disabled' : '') + '>' +
+          (isArabic(o) ? '<span class="ar" lang="ar">' + ar(o) + '</span>' : '<span>' + esc(o) + '</span>') + '</button>';
+      }).join('') + '</div>' +
+      (solved ? '<div class="sr-q-exp">' + arMixed(q.explanation) + '</div>' : tried.length ? '<div class="sr-q-exp no">Not quite, try another answer.</div>' : '') +
+    '</div>';
+  }
+  function storyStepDone(step) { return step.s != null || SR.answered[step.q] === SR.st.questions[step.q].correct_index; }
+  function renderStory() {
+    var st = SR.st, total = SR.steps.length;
+    var pct = Math.round((SR.done ? total : SR.pos) / total * 100);
+    var body = '<div class="sr-title"><div class="label">Story ' + st.n + ' · ' + esc(st.level) + '</div>' +
+      '<h1 class="sl-title">' + esc(st.title) + ' <span class="ar" lang="ar">' + ar(st.title_ar) + '</span></h1></div>';
+    for (var k = 0; k <= Math.min(SR.pos, total - 1); k++) {
+      var step = SR.steps[k];
+      body += step.s != null ? storyLine(st, step.s) : storyQuestion(st, step.q);
+    }
+    var cur = SR.steps[SR.pos];
+    var canGo = SR.done || storyStepDone(cur);
+    var foot = SR.done
+      ? '<button class="btn primary big sl-main" id="sr-finish">Finish story</button>'
+      : '<button class="btn primary big sl-main" id="sr-next"' + (canGo ? '' : ' disabled') + '>' + (cur.q != null && !canGo ? 'Answer to continue' : 'Continue') + '</button>';
+    view.innerHTML = '<div class="sl-player sr">' +
+      '<div class="sl-top"><a class="sl-x" href="#/lessons?tab=stories" aria-label="Close the story">×</a>' +
+        '<div class="sl-bar"><div style="width:' + pct + '%"></div></div></div>' +
+      '<div class="sr-tools">' +
+        '<label class="toggle"><input type="checkbox" id="sr-tr"' + (SR.tr ? ' checked' : '') + '> Transliteration</label>' +
+        '<label class="toggle"><input type="checkbox" id="sr-en"' + (SR.enAll ? ' checked' : '') + '> English</label>' +
+        (state.settings.showH && st.sentences.some(function (x) { return fadeText(x.ar); }) ? vowelBtn() : '') +
+      '</div>' +
+      '<div class="sl-body sr-body">' + body + '</div>' +
+      '<div class="sl-foot">' + foot + '</div></div>';
+    bindStory();
+  }
+  function bindStory() {
+    $('#sr-tr').addEventListener('change', function (e) { SR.tr = e.target.checked; state.settings.storyTr = SR.tr; save(); renderStory(); });
+    $('#sr-en').addEventListener('change', function (e) { SR.enAll = e.target.checked; state.settings.storyEn = SR.enAll; save(); renderStory(); });
+    $all('[data-bd]').forEach(function (b) { b.addEventListener('click', function (e) { if (e.target.closest('.fz')) return; var i = +b.getAttribute('data-bd'); SR.open[i] = !SR.open[i]; renderStory(); }); });
+    $all('[data-en]').forEach(function (b) { b.addEventListener('click', function () { SR.en[+b.getAttribute('data-en')] = true; renderStory(); }); });
+    $all('[data-qo]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var qi = +b.closest('[data-q]').getAttribute('data-q'), oi = +b.getAttribute('data-qo'), q = SR.st.questions[qi];
+        SR.tried = SR.tried || {};
+        if (oi === q.correct_index) { SR.answered[qi] = oi; if (isArabic(q.options[oi])) speak(q.options[oi]); }
+        else { (SR.tried[qi] = SR.tried[qi] || []).push(oi); SR.missed[qi] = true; }
+        renderStory(); scrollStoryEnd();
+      });
+    });
+    var nx = $('#sr-next');
+    if (nx) nx.addEventListener('click', function () {
+      if (SR.pos >= SR.steps.length - 1) { SR.done = true; renderStory(); scrollStoryEnd(); return; }
+      SR.pos++;
+      var step = SR.steps[SR.pos];
+      renderStory();
+      if (step.s != null) speak(SR.st.sentences[step.s].ar);
+      scrollStoryEnd();
+    });
+    var fin = $('#sr-finish');
+    if (fin) fin.addEventListener('click', finishStory);
+  }
+  function scrollStoryEnd() {
+    var items = $all('.sr-line, .sr-q'), last = items[items.length - 1];
+    if (last) last.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function finishStory() {
+    var st = SR.st, nq = st.questions.length, missed = Object.keys(SR.missed).length;
+    var acc = Math.round((nq - missed) / nq * 100);
+    var prev = state.stories.done[st.id];
+    var wasAvail = {};
+    (streakCover()[st.id] || []).forEach(function (w) { wasAvail[w.id] = isAvailable(w); });
+    var todayBefore = !!state.streak.days[dayKey()];
+    state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + XP_STORY;
+    state.stories.done[st.id] = { at: prev ? prev.at : Date.now(), best: Math.max(prev ? prev.best : 0, acc) };
+    save();
+    var added = prev ? 0 : (streakCover()[st.id] || []).filter(function (w) { return !wasAvail[w.id]; }).length;
+    var days = streakDays();
+    view.innerHTML = '<div class="sl-player sl-end">' +
+      '<div class="sl-body center">' +
+        '<div class="sl-big-flame' + (!todayBefore ? ' grow' : '') + '">' + flameIcon() + '<b>' + days + '</b></div>' +
+        '<h1 class="sl-title">Story complete!</h1>' +
+        '<p class="muted" style="margin:0">' + (!todayBefore ? (days === 1 ? 'Your streak has started.' : days + '-day streak!') : 'Your streak is safe for today.') + '</p>' +
+        '<div class="sl-stats">' +
+          '<div><span class="muted small">XP earned</span><b>+' + XP_STORY + '</b></div>' +
+          '<div><span class="muted small">Questions</span><b>' + (nq - missed) + '/' + nq + '</b></div>' +
+          '<div><span class="muted small">Sentences</span><b>' + st.sentences.length + '</b></div>' +
+        '</div>' +
+        (added ? '<p class="small" style="margin:4px 0 0">' + added + ' new word' + (added === 1 ? '' : 's') + ' added to your Words page and flashcards.</p>' : '') +
+      '</div>' +
+      '<div class="sl-foot">' +
+        '<a class="btn primary big sl-main" href="#/lessons?tab=stories">Back to stories</a>' +
+        '<a class="btn big sl-main" href="#/story?id=' + st.id + '" id="sr-again">Read it again</a>' +
+      '</div></div>';
+    $('#sr-again').addEventListener('click', function (e) { e.preventDefault(); viewStory({ id: st.id }); });
+  }
+
   function lessonTabs(tab) {
     return '<div class="seg" role="tablist">' +
       '<a role="tab" href="#/lessons?tab=dialogues" aria-selected="' + (tab === 'dialogues') + '">Dialogues</a>' +
-      '<a role="tab" href="#/lessons?tab=streak" aria-selected="' + (tab === 'streak') + '">' + flameIcon() + ' Streak lessons</a></div>';
+      '<a role="tab" href="#/lessons?tab=streak" aria-selected="' + (tab === 'streak') + '">' + flameIcon() + ' Streak</a>' +
+      '<a role="tab" href="#/lessons?tab=stories" aria-selected="' + (tab === 'stories') + '">Stories</a></div>';
   }
   function viewLessons(params) {
     var tab = params && params.tab || state.settings.lessonTab || 'streak';
-    if (tab !== 'dialogues' && tab !== 'streak') tab = 'streak';
+    if (['dialogues', 'streak', 'stories'].indexOf(tab) === -1) tab = 'streak';
     if (state.settings.lessonTab !== tab) { state.settings.lessonTab = tab; save(); }
     if (tab === 'streak') { viewStreakPath(); return; }
+    if (tab === 'stories') { viewStories(); return; }
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
     view.innerHTML = '<div class="stack" style="gap:28px">' + lessonTabs('dialogues') +
@@ -2178,7 +2341,7 @@
     else if (route === 'words') renderWords();
     else if (route === 'word') viewWord(currentParams());
     else if (route === 'lessons') viewLessons(currentParams());
-    else if (route === 'streak') { /* the player keeps its own state; don't redraw mid-exercise */ }
+    else if (route === 'streak' || route === 'story') { /* players keep their own state; don't redraw mid-way */ }
     else if (route === 'misbaha') viewMisbaha();
     else if (route === 'settings') viewSettings();
     else if (route === 'lesson') viewLesson(currentParams());
@@ -2187,20 +2350,21 @@
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'story', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
-    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' ? 'lessons' : name;
+    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' || name === 'story' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
     var pt = PAGE_TITLES[navName];
     $('#page-title').innerHTML = pt ? '<span>' + pt[0] + '</span><span class="ar" lang="ar" data-ar="' + pt[1] + '">' + ar(pt[1]) + '</span>' : '';
     document.body.classList.toggle('on-misbaha', name === 'misbaha');
-    document.body.classList.toggle('in-player', name === 'streak');
+    document.body.classList.toggle('in-player', name === 'streak' || name === 'story');
     if (name === 'study') viewStudy(currentParams());
     else if (name === 'words') viewWords(currentParams());
     else if (name === 'word') viewWord(currentParams());
     else if (name === 'lessons') viewLessons(currentParams());
     else if (name === 'streak') viewStreakLesson(currentParams());
+    else if (name === 'story') viewStory(currentParams());
     else if (name === 'misbaha') viewMisbaha();
     else if (name === 'settings') viewSettings();
     else if (name === 'lesson') viewLesson(currentParams());

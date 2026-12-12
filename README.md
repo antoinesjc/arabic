@@ -38,6 +38,9 @@ account & sync, backup, and install help.
   earns 10 XP (+5 for no mistakes), and one lesson a day keeps the streak going. Typed answers ignore vowels and alif/hamza spelling;
   without an Arabic keyboard, “Use word tiles” turns a translation into tiles. Finishing a lesson adds its words to the Words page and the
   flashcards: the 10 words that weren’t in the database yet (defined in `js/streak.js`) and the existing ones it teaches. The original dialogues are under the Dialogues tab.
+- **Lessons → Stories**: short stories (`js/stories.js`), read one sentence at a time with audio; tap a sentence for its word-by-word
+  breakdown, toggle transliteration and English, and answer comprehension questions along the way. Finishing a story earns XP for the
+  streak and adds its words to Words and flashcards.
 - **Misbaha**: a hanging string of 10 beads around a big centre bead. You get a full sentence built only from words
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
   The screen fits without scrolling; the sentence card folds down to just the Arabic (tap “Transliteration, meaning & words” to open it).
