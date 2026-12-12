@@ -660,3 +660,11 @@ body.in-player .view { padding-bottom: 24px; }
 .sr-q-exp { font-size: 14px; color: var(--ink-2); }
 .sr-q-exp.no { color: #b5362c; }
 .story-card .lesson-ar { font-size: 22px; }
+
+/* sync status dot on the settings gear: green synced · grey not signed in · red failed */
+.gear { position: relative; }
+.gear::after { content: ''; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid #fff; background: transparent; }
+.gear[data-sync="ok"]::after { background: #4f9a2f; }
+.gear[data-sync="busy"]::after { background: #e9c46a; }
+.gear[data-sync="out"]::after, .gear[data-sync="off"]::after { background: #b8b8b8; }
+.gear[data-sync="error"]::after { background: #d4473c; }

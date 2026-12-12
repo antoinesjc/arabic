@@ -24,6 +24,9 @@
   WORDS.forEach(function (w) { BY_ID[w.id] = w; });
 
   // ─────────────────────────── State ───────────────────────────
+  // Bump when the saved data gains new parts: an older copy of the app that sees newer data online updates
+  // itself instead of saving over it.
+  var APP_VERSION = 16;
   var DEFAULT_STATE = {
     version: 1,
     settings: { showH: true, color: 'green', direction: 'mixed', newPerDay: 2, lvNewPerDay: 5, perDayV: 2 },
@@ -68,13 +71,16 @@
     base.stories = { done: so.done && typeof so.done === 'object' ? so.done : {} };
     // one-time switch to 2 new words a day (asked for in Nov 2026); later changes in Settings are kept
     if (!((s.settings || {}).perDayV >= 2)) { base.settings.newPerDay = 2; base.settings.perDayV = 2; }
+    // keep anything this version doesn't know about (data from a newer version), so it is never dropped
+    Object.keys(s).forEach(function (k) { if (!(k in base)) base[k] = s[k]; });
     return base;
   }
 
   // Combine progress from two devices: keep the most recently reviewed version of each card.
   function merge(a, b) {
-    var newer = (b.savedAt || 0) > (a.savedAt || 0) ? b : a;
+    var newer = (b.savedAt || 0) > (a.savedAt || 0) ? b : a, older = newer === a ? b : a;
     var out = clone(newer);
+    Object.keys(older).forEach(function (k) { if (!(k in out)) out[k] = clone(older[k]); });
     function mergeCards(x, y) {
       var o = Object.assign({}, x);
       Object.keys(y).forEach(function (k) { if (!o[k] || (y[k].last || 0) > (o[k].last || 0)) o[k] = y[k]; });
@@ -117,6 +123,7 @@
       out.introduced[d] = Math.max(out.introduced[d] || 0, b.introduced[d]);
     });
     out.savedAt = Math.max(a.savedAt || 0, b.savedAt || 0);
+    out.appVersion = Math.max(a.appVersion || 0, b.appVersion || 0);
     return out;
   }
   function saveLocal() {
@@ -143,31 +150,59 @@
   function schedulePush() {
     if (!sb || !cloud.user) return;
     clearTimeout(cloud.timer);
-    cloud.timer = setTimeout(push, 1500);
+    cloud.timer = setTimeout(sync, 1500);
   }
-  async function push() {
+  // One sync = read the online copy, combine it with this device's progress, save the result on both sides.
+  // Reading first means a device that has been open for a while can never overwrite what another device did.
+  async function sync() {
     if (!sb || !cloud.user) return;
+    if (cloud.busy) { cloud.again = true; return; }
+    cloud.busy = true; cloud.again = false;
     clearTimeout(cloud.timer);
     cloud.status = 'saving'; renderSyncPanel();
-    var res = await sb.from('progress').upsert({ user_id: cloud.user.id, data: state, updated_at: new Date().toISOString() });
-    if (res.error) { cloud.status = 'error'; cloud.msg = res.error.message; }
-    else { cloud.status = 'synced'; cloud.last = Date.now(); cloud.msg = ''; }
+    try {
+      var res = await sb.from('progress').select('data').eq('user_id', cloud.user.id).maybeSingle();
+      if (res.error) throw res.error;
+      var remote = res.data && res.data.data;
+      if (remote && (remote.appVersion || 0) > APP_VERSION) { updateApp(); return; } // never save over newer data
+      if (remote) {
+        var before = JSON.stringify(state);
+        state = merge(state, normalise(remote));
+        if (JSON.stringify(state) !== before) { saveLocal(); renderControls(); quietRerender(); }
+      }
+      state.appVersion = APP_VERSION;
+      var up = await sb.from('progress').upsert({ user_id: cloud.user.id, data: state, updated_at: new Date().toISOString() });
+      if (up.error) throw up.error;
+      cloud.status = 'synced'; cloud.last = Date.now(); cloud.msg = '';
+    } catch (e) {
+      cloud.status = 'error'; cloud.msg = (e && e.message) || 'no connection';
+    } finally {
+      cloud.busy = false;
+      renderSyncPanel();
+      if (cloud.again) setTimeout(sync, 300);
+    }
+  }
+  var push = sync, pull = sync;
+  async function overwriteCloud() {
+    if (!sb || !cloud.user) return;
+    state.appVersion = APP_VERSION;
+    var up = await sb.from('progress').upsert({ user_id: cloud.user.id, data: state, updated_at: new Date().toISOString() });
+    cloud.status = up.error ? 'error' : 'synced'; cloud.msg = up.error ? up.error.message : ''; if (!up.error) cloud.last = Date.now();
     renderSyncPanel();
   }
-  async function pull() {
-    if (!sb || !cloud.user || cloud.busy) return;
-    cloud.busy = true;
-    cloud.status = 'saving'; renderSyncPanel();
-    var res = await sb.from('progress').select('data').eq('user_id', cloud.user.id).maybeSingle();
-    cloud.busy = false;
-    if (res.error) { cloud.status = 'error'; cloud.msg = res.error.message; renderSyncPanel(); return; }
-    if (res.data && res.data.data) {
-      state = merge(state, normalise(res.data.data));
-      saveLocal();
-      renderControls();
-      rerender();
-    }
-    await push();
+  // redraw with merged progress, but never in the middle of a card, exercise, story or misbaha round
+  function quietRerender() {
+    if (['study', 'streak', 'story', 'misbaha'].indexOf(route) > -1) return;
+    rerender();
+  }
+  var updating = false;
+  function updateApp() {
+    if (updating) return; updating = true;
+    cloud.busy = false; cloud.status = 'saving'; renderSyncPanel();
+    toast('A newer version of the app is online. Updating…');
+    var go = function () { location.reload(); };
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }).then(function () { setTimeout(go, 800); }, go);
+    else setTimeout(go, 800);
   }
 
   if (sb) {
@@ -179,10 +214,11 @@
       if (u && changed) setTimeout(pull, 0); // run outside the auth callback
       renderSyncPanel();
     });
-    // pick up reviews done on another device when coming back to this tab
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && cloud.user) pull();
-    });
+    // pick up what another device did: when coming back to the app, when the connection returns, and every minute while open
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && cloud.user) sync(); });
+    window.addEventListener('focus', function () { if (cloud.user && Date.now() - (cloud.last || 0) > 15000) sync(); });
+    window.addEventListener('online', function () { if (cloud.user) sync(); });
+    setInterval(function () { if (cloud.user && document.visibilityState === 'visible') sync(); }, 60000);
   }
 
   // ─────────────────────────── Helpers ───────────────────────────
@@ -721,6 +757,8 @@
   }
 
   function renderSyncPanel() {
+    var g = $('.gear');
+    if (g) g.setAttribute('data-sync', !sb ? 'off' : !cloud.user ? 'out' : cloud.status === 'error' ? 'error' : cloud.status === 'saving' ? 'busy' : 'ok');
     var el = $('#sync-panel');
     if (!el) return;
     var emailEl = $('#auth-email');
@@ -845,7 +883,7 @@
         if (!data || typeof data.cards !== 'object') throw new Error('bad');
         if (!confirm('Replace your current progress with this backup?')) return;
         state = normalise(data); state.savedAt = Date.now(); saveLocal(); renderControls(); rerender();
-        push(); // the imported backup replaces the online copy too
+        overwriteCloud(); // the imported backup replaces the online copy too
         toast('Progress imported.');
       } catch (err) { toast('That file is not a valid backup.'); }
     };

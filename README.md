@@ -65,8 +65,11 @@ on flashcards and inside every sentence, as in real-world Arabic. Tap a word or 
 Progress is always saved in the browser you use. To keep it online and use it on several devices,
 create an account (email + password) in **Your progress** on the dashboard and sign in.
 After that every review is saved to the online database (a Supabase project called `arabic`),
-and signing in on another device brings your progress there. If you study on two devices,
-the app keeps the most recent review of each card.
+and signing in on another device brings your progress there. Each save first reads the online copy and combines it with
+this device’s progress (the most recent review of each card, every lesson/story/streak day from either side), so devices
+never overwrite each other. The app also checks for changes every minute while open and whenever you come back to it.
+An older copy of the app that finds data from a newer version online updates itself instead of saving over it.
+The dot on the settings gear shows the state: green synced, grey not signed in, red failed.
 
 **Export backup** / **Import** on the dashboard still work as a manual safety copy.
 
