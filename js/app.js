@@ -32,7 +32,8 @@
     introduced: {}, // "YYYY-MM-DD" → number of new words started that day
     lv: { cards: {}, introduced: {} }, // Levantine sentences: kept apart, never counted in the word count / city
     lessons: { opened: {}, done: {} }, // conversation lessons: id → time first opened / marked done
-    misbaha: { cur: null, count: 0, done: {}, days: {} } // current sentence + reps; sentences finished; per-day totals
+    misbaha: { cur: null, count: 0, done: {}, days: {} }, // current sentence + reps; sentences finished; per-day totals
+    streak: { done: {}, days: {} } // streak lessons: id → { at, best, xp }; day → XP earned that day
   };
 
   function load() {
@@ -60,6 +61,8 @@
     var mb = s.misbaha && typeof s.misbaha === 'object' ? s.misbaha : {};
     base.misbaha = { cur: typeof mb.cur === 'string' ? mb.cur : null, count: Math.max(0, Math.min(10, mb.count | 0)),
       done: mb.done && typeof mb.done === 'object' ? mb.done : {}, days: mb.days && typeof mb.days === 'object' ? mb.days : {} };
+    var sk = s.streak && typeof s.streak === 'object' ? s.streak : {};
+    base.streak = { done: sk.done && typeof sk.done === 'object' ? sk.done : {}, days: sk.days && typeof sk.days === 'object' ? sk.days : {} };
     // one-time switch to 2 new words a day (asked for in Nov 2026); later changes in Settings are kept
     if (!((s.settings || {}).perDayV >= 2)) { base.settings.newPerDay = 2; base.settings.perDayV = 2; }
     return base;
@@ -88,6 +91,11 @@
     }
     out.lessons = { opened: mergeFirst(a.lessons.opened, b.lessons.opened), done: mergeFirst(a.lessons.done, b.lessons.done) };
     out.misbaha.done = mergeCounts(a.misbaha.done, b.misbaha.done);
+    out.streak = { days: mergeCounts(a.streak.days, b.streak.days), done: Object.assign({}, a.streak.done) };
+    Object.keys(b.streak.done).forEach(function (k) {
+      var x = out.streak.done[k], y = b.streak.done[k];
+      out.streak.done[k] = !x ? y : { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0), xp: Math.max(x.xp || 0, y.xp || 0) };
+    });
     out.misbaha.days = {};
     [a.misbaha.days, b.misbaha.days].forEach(function (d) {
       Object.keys(d).forEach(function (k) {
@@ -1264,10 +1272,322 @@
     '</section>';
   }
 
-  function viewLessons() {
+  // ─────────────────────────── Streak lessons (Duolingo-style) ───────────────────────────
+  var SL = window.STREAK || [];
+  var SL_BY_ID = {};
+  SL.forEach(function (l, i) { l.n = i + 1; SL_BY_ID[l.id] = l; });
+  var XP_LESSON = 10, XP_PERFECT = 5;
+
+  function flameIcon() {
+    return '<svg class="flame" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 3.5 5 5.6 5 10.2A5 5 0 0 1 7 12c0-2 .9-3.4 2-4.5.2 1.7 1 2.7 2 3.1C11.4 7.8 10.8 4.6 12 2z"/></svg>';
+  }
+  function streakDays() {
+    var d = state.streak.days, n = 0, t = startOfDay();
+    if (!d[dayKey(t)]) t -= DAY;                 // today not done yet: the streak still counts until midnight
+    while (d[dayKey(t)]) { n++; t -= DAY; }
+    return n;
+  }
+  function streakXP() { return Object.keys(state.streak.days).reduce(function (n, k) { return n + (state.streak.days[k] || 0); }, 0); }
+  function slStatus(l) {
+    if (state.streak.done[l.id]) return 'done';
+    var i = SL.indexOf(l);
+    return i === 0 || state.streak.done[SL[i - 1].id] ? 'open' : 'locked';
+  }
+
+  function viewStreakPath() {
+    var days = streakDays(), today = !!state.streak.days[dayKey()], xp = streakXP();
+    var done = SL.filter(function (l) { return state.streak.done[l.id]; }).length;
+    var cur = SL.find(function (l) { return slStatus(l) === 'open'; });
+    var offs = [0, 48, 72, 48, 0, -48, -72, -48];
+    var nodes = SL.map(function (l, i) {
+      var st = slStatus(l), isCur = cur === l;
+      var inner = st === 'done' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+        : st === 'locked' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>'
+        : '<span>' + l.n + '</span>';
+      var best = state.streak.done[l.id];
+      return '<div class="sl-node-wrap" style="--off:' + offs[i % offs.length] + 'px">' +
+        (isCur ? '<div class="sl-start">' + (done ? 'Next' : 'Start') + '</div>' : '') +
+        '<a class="sl-node st-' + st + (isCur ? ' cur' : '') + '" href="#/streak?id=' + l.id + '" data-sl="' + l.id + '" aria-label="Lesson ' + l.n + ': ' + esc(l.lesson_title) + ' (' + (st === 'done' ? 'done' : st === 'locked' ? 'locked' : 'open') + ')">' + inner + '</a>' +
+        '<div class="sl-label"><b>' + esc(l.lesson_title) + '</b><span class="ar" lang="ar">' + ar(l.title_ar) + '</span>' +
+          (best ? '<span class="muted small">Best ' + best.best + '%</span>' : '') + '</div>' +
+      '</div>';
+    }).join('');
+    view.innerHTML = '<div class="stack" style="gap:22px">' + lessonTabs('streak') +
+      '<section class="sl-hero">' +
+        '<div class="sl-flame' + (today ? ' lit' : '') + '">' + flameIcon() + '<b>' + days + '</b></div>' +
+        '<div class="sl-hero-txt"><div class="sl-hero-title">' + (days ? days + '-day streak' : 'Start your streak') + '</div>' +
+          '<div class="muted small">' + (today ? 'Done for today. Come back tomorrow to keep it going.' : days ? 'Do one lesson today to keep your streak.' : 'One short lesson a day builds a streak.') + '</div></div>' +
+        '<div class="sl-xp"><b>' + xp + '</b><span class="muted small">XP</span></div>' +
+      '</section>' +
+      '<div class="muted small">' + SL.length + ' bite-sized lessons in standard Arabic, from complete beginner. About 3 minutes each: ' + done + ' of ' + SL.length + ' done.</div>' +
+      '<div class="sl-path">' + nodes + '</div>' +
+    '</div>';
+    $all('[data-sl]').forEach(function (a) {
+      a.addEventListener('click', function (e) {
+        var l = SL_BY_ID[a.getAttribute('data-sl')];
+        if (slStatus(l) === 'locked') { e.preventDefault(); toast('Finish Lesson ' + (l.n - 1) + ' first.'); }
+      });
+    });
+  }
+
+  // ── checking answers ──
+  var MARKS_RE = new RegExp(MARK.source, 'g');
+  function normAr(t) {
+    return String(t).replace(MARKS_RE, '').replace(/ـ/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+      .replace(/[؟?!.,،:؛"'«»()\-—]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function isArabic(t) { return /[؀-ۿ]/.test(t); }
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), x = a[i]; a[i] = a[j]; a[j] = x; }
+    return a;
+  }
+  function exAnswerAr(ex) { // the Arabic to read out and show after checking
+    if (ex.type === 'multiple_choice') return isArabic(ex.options[ex.correct_index]) ? ex.options[ex.correct_index] : ex.arabic_context;
+    if (ex.type === 'word_bank') return ex.correct_order.join(' ');
+    if (ex.type === 'fill_blank') return ex.prompt.replace('___', ex.answer);
+    return ex.accepted_answers[0];
+  }
+
+  // ── the player ──
+  var SP = null; // { l, queue, pos, total, right, firstTry, missed, ui, phase }
+  function viewStreakLesson(params) {
+    var l = SL_BY_ID[params.id];
+    if (!l) { location.hash = '#/lessons?tab=streak'; return; }
+    if (slStatus(l) === 'locked') { toast('Finish Lesson ' + (l.n - 1) + ' first.'); location.hash = '#/lessons?tab=streak'; return; }
+    SP = { l: l, queue: l.exercises.map(function (_, i) { return i; }), pos: 0, total: l.exercises.length, right: 0, missed: {}, phase: 'intro' };
+    renderSL();
+  }
+  function slTop() {
+    var pct = SP.phase === 'intro' ? 0 : Math.round(SP.right / SP.total * 100);
+    return '<div class="sl-top"><a class="sl-x" href="#/lessons?tab=streak" aria-label="Quit the lesson">×</a>' +
+      '<div class="sl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div style="width:' + pct + '%"></div></div>' +
+      '<span class="sl-count muted small">' + SP.right + '/' + SP.total + '</span></div>';
+  }
+  function renderSL() {
+    var l = SP.l;
+    if (SP.phase === 'intro') {
+      view.innerHTML = '<div class="sl-player">' + slTop() +
+        '<div class="sl-body"><div class="label">Lesson ' + l.n + ' · ' + esc(l.level) + '</div>' +
+          '<h1 class="sl-title">' + esc(l.lesson_title) + ' <span class="ar" lang="ar">' + ar(l.title_ar) + '</span></h1>' +
+          '<p class="muted" style="margin:0">Words in this lesson. Tap one to hear it.</p>' +
+          '<div class="sl-vocab">' + l.target_vocabulary.map(function (v) {
+            return '<button class="sl-vword" data-speak="' + esc(v.arabic.split(' / ')[0]) + '"><span class="ar" lang="ar">' + ar(v.arabic) + '</span>' +
+              '<span class="sl-vtr">' + esc(v.transliteration) + '</span><span class="sl-ven">' + esc(v.meaning) + '</span></button>';
+          }).join('') + '</div></div>' +
+        '<div class="sl-foot"><button class="btn primary big sl-main" id="sl-go">Start · ' + l.exercises.length + ' exercises</button></div></div>';
+      $('#sl-go').addEventListener('click', function () { SP.phase = 'ex'; renderSL(); });
+      return;
+    }
+    if (SP.phase === 'end') { renderSLEnd(); return; }
+
+    var ex = l.exercises[SP.queue[SP.pos]];
+    SP.ui = { ex: ex, sel: null, built: [], tiles: null, typed: '', checked: false };
+    var body = '<div class="sl-instr">' + esc(ex.instruction) + (SP.missed[ex.id] ? ' <span class="pill sl-again">Try again</span>' : '') + '</div>';
+
+    if (ex.type === 'multiple_choice') {
+      var order = shuffle(ex.options.map(function (_, i) { return i; }));
+      SP.ui.order = order;
+      body += '<div class="sl-prompt">' + arMixed(ex.prompt) + '</div>';
+      if (ex.arabic_context) body += '<div class="sl-context">' + speakBtn(ex.arabic_context) + '<span class="ar" lang="ar">' + arS(ex.arabic_context) + '</span></div>';
+      body += '<div class="sl-options">' + order.map(function (oi, k) {
+        var o = ex.options[oi];
+        return '<button class="sl-opt' + (isArabic(o) ? ' is-ar' : '') + '" data-opt="' + oi + '"><span class="sl-key">' + (k + 1) + '</span>' +
+          (isArabic(o) ? '<span class="ar" lang="ar">' + arS(o) + '</span>' : '<span>' + esc(o) + '</span>') + '</button>';
+      }).join('') + '</div>';
+    } else if (ex.type === 'word_bank') {
+      SP.ui.tiles = shuffle(ex.word_bank.map(function (w, i) { return { w: w, i: i }; }));
+      body += '<div class="sl-prompt big">' + esc(ex.prompt) + '</div>' +
+        '<div class="sl-built" id="sl-built" dir="rtl" aria-label="Your answer"></div>' +
+        '<div class="sl-bank" id="sl-bank" dir="rtl"></div>';
+    } else if (ex.type === 'fill_blank') {
+      SP.ui.order = shuffle(ex.options.map(function (_, i) { return i; }));
+      var parts = ex.prompt.split('___');
+      body += '<div class="sl-context fill">' + speakBtn(ex.prompt.replace('___', ex.answer), true) + '<span class="ar" lang="ar">' + ar(parts[0]) + '<span class="sl-slot" id="sl-slot">&nbsp;</span>' + ar(parts[1] || '') + '</span></div>' +
+        (ex.prompt_en ? '<div class="sl-gloss muted">' + esc(ex.prompt_en) + '</div>' : '') +
+        '<div class="sl-bank" dir="rtl">' + SP.ui.order.map(function (oi) {
+          return '<button class="sl-tile" data-opt="' + oi + '"><span class="ar" lang="ar">' + ar(ex.options[oi]) + '</span></button>';
+        }).join('') + '</div>';
+    } else {
+      body += '<div class="sl-prompt big">' + esc(ex.prompt) + '</div>' +
+        '<textarea class="sl-input" id="sl-input" dir="rtl" lang="ar" rows="2" placeholder="اُكْتُبْ هُنَا… (write in Arabic)" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>' +
+        '<div class="sl-tools">' +
+          (ex.hint_transliteration ? '<button class="mb-trtoggle" id="sl-hint">Show hint</button><span class="sl-hint muted" id="sl-hinttxt" hidden>' + esc(ex.hint_transliteration) + '</span>' : '') +
+          '<button class="mb-trtoggle" id="sl-totiles">No Arabic keyboard? Use word tiles</button></div>' +
+        '<div id="sl-tilebox" hidden><div class="sl-built" id="sl-built" dir="rtl"></div><div class="sl-bank" id="sl-bank" dir="rtl"></div></div>';
+    }
+    view.innerHTML = '<div class="sl-player">' + slTop() + '<div class="sl-body" data-ex="' + SP.queue[SP.pos] + '">' + body + '</div>' +
+      '<div class="sl-foot" id="sl-foot"><button class="btn primary big sl-main" id="sl-check" disabled>Check</button></div></div>';
+    bindSL(ex);
+    if (ex.type === 'multiple_choice' && ex.arabic_context) speak(ex.arabic_context);
+  }
+  function speakBtn(text, small) {
+    return '<button class="btn icon-btn sl-say' + (small ? ' sm' : '') + '" data-speak="' + esc(text) + '" aria-label="Listen">' + speakerIcon() + '</button>';
+  }
+  function slReady(on) { var b = $('#sl-check'); if (b) b.disabled = !on; }
+
+  function renderTiles() {
+    var U = SP.ui, built = $('#sl-built'), bank = $('#sl-bank');
+    built.innerHTML = U.built.map(function (t, k) { return '<button class="sl-tile in" data-k="' + k + '"><span class="ar" lang="ar">' + ar(t.w) + '</span></button>'; }).join('');
+    bank.innerHTML = U.tiles.map(function (t) {
+      var used = U.built.indexOf(t) > -1;
+      return '<button class="sl-tile' + (used ? ' used' : '') + '" data-t="' + t.i + '"' + (used ? ' disabled aria-hidden="true"' : '') + '><span class="ar" lang="ar">' + ar(t.w) + '</span></button>';
+    }).join('');
+    $all('[data-k]', built).forEach(function (b) { b.addEventListener('click', function () { if (U.checked) return; U.built.splice(+b.getAttribute('data-k'), 1); renderTiles(); }); });
+    $all('[data-t]', bank).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (U.checked) return;
+        var t = U.tiles.find(function (x) { return x.i === +b.getAttribute('data-t'); });
+        U.built.push(t); speak(t.w); renderTiles();
+      });
+    });
+    slReady(U.built.length > 0);
+  }
+  function bindSL(ex) {
+    var U = SP.ui;
+    if (ex.type === 'multiple_choice') {
+      $all('.sl-opt').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (U.checked) return;
+          U.sel = +b.getAttribute('data-opt');
+          $all('.sl-opt').forEach(function (x) { x.classList.toggle('sel', x === b); });
+          var o = ex.options[U.sel]; if (isArabic(o)) speak(o);
+          slReady(true);
+        });
+      });
+    } else if (ex.type === 'word_bank') {
+      renderTiles();
+    } else if (ex.type === 'fill_blank') {
+      $all('.sl-tile').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (U.checked) return;
+          U.sel = +b.getAttribute('data-opt');
+          $all('.sl-tile').forEach(function (x) { x.classList.toggle('sel', x === b); });
+          $('#sl-slot').innerHTML = ar(ex.options[U.sel]); $('#sl-slot').classList.add('filled');
+          slReady(true);
+        });
+      });
+    } else {
+      var inp = $('#sl-input');
+      inp.addEventListener('input', function () { U.typed = inp.value; slReady(!!normAr(inp.value)); });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('#sl-check').disabled) slCheck(); } });
+      if ($('#sl-hint')) $('#sl-hint').addEventListener('click', function () { $('#sl-hinttxt').hidden = false; this.hidden = true; });
+      $('#sl-totiles').addEventListener('click', function () {
+        // tiles from the first accepted answer, plus a few words from this lesson as decoys
+        var words = strip(ex.accepted_answers[0]).split(/\s+/); // all tiles without vowels, so none stands out
+        var pool = [];
+        SP.l.target_vocabulary.forEach(function (v) { v.arabic.split(' / ').forEach(function (a) { a.split(/\s+/).forEach(function (w) { w = strip(w.replace(/[؟?]/g, '')); if (w && pool.indexOf(w) === -1) pool.push(w); }); }); });
+        var decoys = shuffle(pool.filter(function (w) { return words.map(normAr).indexOf(normAr(w)) === -1; })).slice(0, 3);
+        U.tiles = shuffle(words.concat(decoys).map(function (w, i) { return { w: w, i: i }; }));
+        U.mode = 'tiles';
+        $('#sl-input').hidden = true; this.hidden = true; $('#sl-tilebox').hidden = false;
+        renderTiles();
+      });
+      setTimeout(function () { inp.focus({ preventScroll: true }); }, 50);
+    }
+    $('#sl-check').addEventListener('click', slCheck);
+  }
+
+  function slCheck() {
+    var U = SP.ui, ex = U.ex, ok = false;
+    if (U.checked) return;
+    if (ex.type === 'multiple_choice') ok = U.sel === ex.correct_index;
+    else if (ex.type === 'fill_blank') ok = ex.options[U.sel] === ex.answer;
+    else if (ex.type === 'word_bank') ok = normAr(U.built.map(function (t) { return t.w; }).join(' ')) === normAr(ex.correct_order.join(' '));
+    else {
+      var given = U.mode === 'tiles' ? U.built.map(function (t) { return t.w; }).join(' ') : U.typed;
+      ok = ex.accepted_answers.some(function (a) { return normAr(a) === normAr(given); });
+    }
+    U.checked = true;
+    // mark the options
+    if (ex.type === 'multiple_choice') $all('.sl-opt').forEach(function (b) {
+      var i = +b.getAttribute('data-opt');
+      if (i === ex.correct_index) b.classList.add('right'); else if (i === U.sel) b.classList.add('wrong');
+      b.disabled = true;
+    });
+    if (ex.type === 'fill_blank') { $('#sl-slot').classList.add(ok ? 'right' : 'wrong'); $all('.sl-tile').forEach(function (b) { b.disabled = true; }); }
+    if (ok) { SP.right++; } else if (!SP.missed[ex.id]) { SP.missed[ex.id] = true; }
+    if (!ok) SP.queue.push(SP.queue[SP.pos]); // missed exercises come back at the end
+    var arAns = exAnswerAr(ex);
+    speak(arAns);
+    var foot = $('#sl-foot');
+    foot.className = 'sl-foot sheet ' + (ok ? 'ok' : 'no');
+    foot.innerHTML = '<div class="sl-fb">' +
+        '<div class="sl-fb-head">' + (ok ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' + pickPraise() : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Not quite') + '</div>' +
+        (!ok ? '<div class="sl-fb-ans"><span class="small">Correct answer:</span> ' + (isArabic(arAns || '') ? '<span class="ar" lang="ar">' + arS(arAns) + '</span>' : esc(ex.options ? ex.options[ex.correct_index] : '')) + '</div>' : '') +
+        '<div class="sl-fb-exp">' + arMixed(ex.explanation) + '</div>' +
+      '</div>' +
+      '<button class="btn big sl-main sl-next" id="sl-next">Continue</button>';
+    // in multiple choice with an English answer, show it rather than the Arabic context
+    if (!ok && ex.type === 'multiple_choice' && !isArabic(ex.options[ex.correct_index])) $('.sl-fb-ans').innerHTML = '<span class="small">Correct answer:</span> ' + esc(ex.options[ex.correct_index]);
+    $('#sl-next').addEventListener('click', slNext);
+    $('#sl-next').focus({ preventScroll: true });
+    // update the bar
+    var bar = $('.sl-bar > div'); if (bar) bar.style.width = Math.round(SP.right / SP.total * 100) + '%';
+    var cnt = $('.sl-count'); if (cnt) cnt.textContent = SP.right + '/' + SP.total;
+  }
+  var PRAISE = ['Correct!', 'Nice!', 'Great!', 'Exactly!', 'Well done!', 'Perfect!', 'أَحْسَنْتَ!'];
+  function pickPraise() { var p = PRAISE[Math.floor(Math.random() * PRAISE.length)]; return isArabic(p) ? '<span class="ar" lang="ar">' + ar(p) + '</span>' : p; }
+  function slNext() {
+    SP.pos++;
+    if (SP.right >= SP.total || SP.pos >= SP.queue.length) { SP.phase = 'end'; finishSL(); }
+    renderSL();
+    window.scrollTo({ top: 0 });
+  }
+  function finishSL() {
+    var l = SP.l, mistakes = Object.keys(SP.missed).length;
+    var acc = Math.round((SP.total - mistakes) / SP.total * 100);
+    var xp = XP_LESSON + (mistakes ? 0 : XP_PERFECT);
+    var before = streakDays(), todayBefore = !!state.streak.days[dayKey()];
+    state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + xp;
+    var prev = state.streak.done[l.id];
+    state.streak.done[l.id] = { at: prev ? prev.at : Date.now(), best: Math.max(prev ? prev.best : 0, acc), xp: (prev ? prev.xp : 0) + xp };
+    save();
+    SP.result = { xp: xp, acc: acc, mistakes: mistakes, days: streakDays(), grew: !todayBefore, before: before };
+  }
+  function renderSLEnd() {
+    var r = SP.result, l = SP.l, next = SL[SL.indexOf(l) + 1];
+    view.innerHTML = '<div class="sl-player sl-end">' +
+      '<div class="sl-body center">' +
+        '<div class="sl-big-flame' + (r.grew ? ' grow' : '') + '">' + flameIcon() + '<b>' + r.days + '</b></div>' +
+        '<h1 class="sl-title">' + (r.grew ? (r.days === 1 ? 'Streak started!' : r.days + '-day streak!') : 'Lesson complete!') + '</h1>' +
+        '<p class="muted" style="margin:0">' + (r.grew ? 'Come back tomorrow to make it ' + (r.days + 1) + '.' : 'Your streak is safe for today.') + '</p>' +
+        '<div class="sl-stats">' +
+          '<div><span class="muted small">XP earned</span><b>+' + r.xp + '</b></div>' +
+          '<div><span class="muted small">Accuracy</span><b>' + r.acc + '%</b></div>' +
+          '<div><span class="muted small">' + (r.mistakes ? 'Fixed' : 'Mistakes') + '</span><b>' + r.mistakes + '</b></div>' +
+        '</div>' +
+        (r.mistakes ? '' : '<div class="pill pill-done">Perfect lesson: +' + XP_PERFECT + ' bonus XP</div>') +
+      '</div>' +
+      '<div class="sl-foot">' +
+        (next ? '<a class="btn primary big sl-main" href="#/streak?id=' + next.id + '">Next: ' + esc(next.lesson_title) + '</a>' : '') +
+        '<a class="btn big sl-main" href="#/lessons?tab=streak">Back to the path</a>' +
+      '</div></div>';
+  }
+  document.addEventListener('keydown', function (e) {
+    if (route !== 'streak' || !SP || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if (e.key === 'Enter') {
+      var n = $('#sl-next') || (!($('#sl-check') || {}).disabled && $('#sl-check')) || $('#sl-go');
+      if (n) { e.preventDefault(); n.click(); }
+    } else if (/^[1-4]$/.test(e.key)) {
+      var opts = $all('.sl-opt, .sl-bank .sl-tile:not(.used)'); var b = opts[+e.key - 1];
+      if (b && !b.disabled) b.click();
+    }
+  });
+
+  function lessonTabs(tab) {
+    return '<div class="seg" role="tablist">' +
+      '<a role="tab" href="#/lessons?tab=dialogues" aria-selected="' + (tab === 'dialogues') + '">Dialogues</a>' +
+      '<a role="tab" href="#/lessons?tab=streak" aria-selected="' + (tab === 'streak') + '">' + flameIcon() + ' Streak lessons</a></div>';
+  }
+  function viewLessons(params) {
+    var tab = params && params.tab || state.settings.lessonTab || 'streak';
+    if (tab !== 'dialogues' && tab !== 'streak') tab = 'streak';
+    if (state.settings.lessonTab !== tab) { state.settings.lessonTab = tab; save(); }
+    if (tab === 'streak') { viewStreakPath(); return; }
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
-    view.innerHTML = '<div class="stack" style="gap:28px">' +
+    view.innerHTML = '<div class="stack" style="gap:28px">' + lessonTabs('dialogues') +
       '<div class="hello"><div><div class="muted small" style="max-width:520px">Beginner conversation. Short dialogues starring you. A lesson’s new words join your flashcards and the Words page as soon as you open it.</div></div>' +
         (nx ? '<a class="btn primary big" href="#/lesson?id=' + nx.id + '">' + (lessonStatus(nx) === 'open' ? 'Continue' : 'Start') + ' Lesson ' + nx.n + '</a>' : '') + '</div>' +
       '<div><div class="small muted" style="margin-bottom:6px">' + done + ' of ' + LESSONS.length + ' lessons done</div>' +
@@ -1819,7 +2139,8 @@
     if (route === 'study') renderStudy();
     else if (route === 'words') renderWords();
     else if (route === 'word') viewWord(currentParams());
-    else if (route === 'lessons') viewLessons();
+    else if (route === 'lessons') viewLessons(currentParams());
+    else if (route === 'streak') { /* the player keeps its own state; don't redraw mid-exercise */ }
     else if (route === 'misbaha') viewMisbaha();
     else if (route === 'settings') viewSettings();
     else if (route === 'lesson') viewLesson(currentParams());
@@ -1828,18 +2149,20 @@
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
-    var navName = name === 'word' ? 'words' : name === 'lesson' ? 'lessons' : name;
+    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
     var pt = PAGE_TITLES[navName];
     $('#page-title').innerHTML = pt ? '<span>' + pt[0] + '</span><span class="ar" lang="ar" data-ar="' + pt[1] + '">' + ar(pt[1]) + '</span>' : '';
     document.body.classList.toggle('on-misbaha', name === 'misbaha');
+    document.body.classList.toggle('in-player', name === 'streak');
     if (name === 'study') viewStudy(currentParams());
     else if (name === 'words') viewWords(currentParams());
     else if (name === 'word') viewWord(currentParams());
-    else if (name === 'lessons') viewLessons();
+    else if (name === 'lessons') viewLessons(currentParams());
+    else if (name === 'streak') viewStreakLesson(currentParams());
     else if (name === 'misbaha') viewMisbaha();
     else if (name === 'settings') viewSettings();
     else if (name === 'lesson') viewLesson(currentParams());
