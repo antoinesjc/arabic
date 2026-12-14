@@ -668,3 +668,6 @@ body.in-player .view { padding-bottom: 24px; }
 .gear[data-sync="busy"]::after { background: #e9c46a; }
 .gear[data-sync="out"]::after, .gear[data-sync="off"]::after { background: #b8b8b8; }
 .gear[data-sync="error"]::after { background: #d4473c; }
+
+.sl-fb-note { font-size: 14px; color: #3d7f22; }
+.sl-fb-note .ar { font-size: 20px; }

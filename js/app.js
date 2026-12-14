@@ -1412,8 +1412,16 @@
   // ── checking answers ──
   var MARKS_RE = new RegExp(MARK.source, 'g');
   function normAr(t) {
-    return String(t).replace(MARKS_RE, '').replace(/ـ/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    return String(t).replace(MARKS_RE, '').replace(/[ـ\u200b-\u200f\u2066-\u2069\ufeff]/g, '') // tatweel + invisible marks keyboards insert.replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
       .replace(/[؟?!.,،:؛"'«»()\-—]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function editDist(a, b) {
+    var m = a.length, n = b.length, d = [], i, j;
+    for (i = 0; i <= m; i++) { d[i] = [i]; }
+    for (j = 1; j <= n; j++) d[0][j] = j;
+    for (i = 1; i <= m; i++) for (j = 1; j <= n; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[m][n];
   }
   function isArabic(t) { return /[؀-ۿ]/.test(t); }
   function shuffle(a) {
@@ -1576,6 +1584,14 @@
     else {
       var given = U.mode === 'tiles' ? U.built.map(function (t) { return t.w; }).join(' ') : U.typed;
       ok = ex.accepted_answers.some(function (a) { return normAr(a) === normAr(given); });
+      // forgiving like Duolingo: a stray space inside a word, or one wrong/missing/extra letter in a longer answer
+      if (!ok) {
+        var g = normAr(given), gs = g.replace(/ /g, '');
+        var best = ex.accepted_answers.map(function (a) { return normAr(a); }).sort(function (x, y) { return editDist(x, g) - editDist(y, g); })[0];
+        if (best.replace(/ /g, '') === gs) { ok = true; U.note = 'Right! Just watch the spaces. It’s written:'; }
+        else if (best.length >= 5 && editDist(best.replace(/ /g, ''), gs) === 1) { ok = true; U.note = 'Almost! Watch the spelling. It’s written:'; }
+        if (U.note) U.noteAns = ex.accepted_answers.find(function (a) { return normAr(a) === best; }) || ex.accepted_answers[0];
+      }
     }
     U.checked = true;
     // mark the options
@@ -1594,6 +1610,7 @@
     foot.innerHTML = '<div class="sl-fb">' +
         '<div class="sl-fb-head">' + (ok ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' + pickPraise() : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Not quite') + '</div>' +
         (!ok ? '<div class="sl-fb-ans"><span class="small">Correct answer:</span> ' + (isArabic(arAns || '') ? '<span class="ar" lang="ar">' + arS(arAns) + '</span>' : esc(ex.options ? ex.options[ex.correct_index] : '')) + '</div>' : '') +
+        (ok && U.note ? '<div class="sl-fb-note">' + esc(U.note) + ' <span class="ar" lang="ar">' + ar(U.noteAns) + '</span></div>' : '') +
         '<div class="sl-fb-exp">' + arMixed(ex.explanation) + '</div>' +
       '</div>' +
       '<button class="btn big sl-main sl-next" id="sl-next">Continue</button>';
