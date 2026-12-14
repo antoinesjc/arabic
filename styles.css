@@ -700,3 +700,8 @@ body.in-player .view { padding-bottom: 24px; }
 .gr-extr { font-style: italic; font-size: 13px; color: var(--ink-2); }
 .gr-exen { font-size: 14px; }
 @media (max-width: 640px) { .gr-ar { font-size: 16px; max-width: 34%; text-align: right; line-height: 1.6; } .gr-card { gap: 10px; padding: 12px; } }
+
+/* words you haven't reached in a lesson yet */
+.wtile.ahead { border-style: dashed; border-color: #cfcfcf; }
+.ahead-note { color: var(--ink-2); background: #f6f6f1; border: 1px dashed #d6d6cc; border-radius: 10px; padding: 8px 12px; }
+.ahead-note a { color: var(--olive-dark); font-weight: 600; }

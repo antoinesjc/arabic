@@ -2387,10 +2387,23 @@
   function wordTile(w) {
     var lv = wordLevel(w);
     var len = strip(w.ar).length;
-    return '<a class="wtile m' + lv + (len > 10 ? ' xlong' : len > 7 || / /.test(w.ar) ? ' long' : '') + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
+    return '<a class="wtile m' + lv + (isAvailable(w) ? '' : ' ahead') + (len > 10 ? ' xlong' : len > 7 || / /.test(w.ar) ? ' long' : '') + '" href="#/word?id=' + encodeURIComponent(w.id) + '" aria-label="' + esc(w.en) + ' (' + LEVEL_NAMES[lv] + ')">' +
       '<span class="ar" lang="ar">' + arW(w) + '</span></a>';
   }
-  function themeWords(id) { return availWords().filter(function (w) { return w.theme === id; }); }
+  // The Words pages show every word, met or not; flashcards still only bring in words once you reach them.
+  function themeWords(id) { return WORDS.filter(function (w) { return w.theme === id; }); }
+  // where a word you haven't reached yet comes from
+  function wordSource(w) {
+    if (isAvailable(w)) return null;
+    if (w.lesson) { var l = LESSONS.find(function (x) { return x.id === w.lesson; }); return l ? { txt: 'Dialogue lesson ' + l.n + ': ' + l.title, href: '#/lesson?id=' + l.id, how: 'open' } : null; }
+    var id = w.streak || w.story;
+    if (!id) { var c = streakCover(); id = Object.keys(c).find(function (k) { return c[k].indexOf(w) > -1; }); }
+    var sl = (window.STREAK || []).find(function (x) { return x.id === id; });
+    if (sl) return { txt: 'Streak lesson ' + sl.n + ': ' + sl.lesson_title, href: '#/streak?id=' + sl.id, how: 'finish' };
+    var st = (window.STORIES || []).find(function (x) { return x.id === id; });
+    if (st) return { txt: 'Story: ' + st.title, href: '#/story?id=' + st.id, how: 'finish' };
+    return null;
+  }
 
   var wordQuery = '';
   var wordsTheme = null;
@@ -2421,7 +2434,7 @@
     var q = wordQuery.trim().toLowerCase();
     if (q) {
       var qs = strip(q);
-      var hits = availWords().filter(function (w) {
+      var hits = WORDS.filter(function (w) {
         return w.en.toLowerCase().indexOf(q) > -1 || w.tr.toLowerCase().indexOf(q) > -1 || strip(w.ar).indexOf(qs) > -1 ||
           (w.cog || []).some(function (c) { return c[1].toLowerCase().indexOf(q) > -1; });
       });
@@ -2433,14 +2446,9 @@
     var all = availWords();
     var allSeen = all.filter(isStarted).length;
     // words still waiting in lessons and stories, so the total makes sense
-    var locked = WORDS.filter(function (w) { return !isAvailable(w); });
-    var fromDlg = locked.filter(function (w) { return w.lesson; }).length, fromStreak = locked.filter(function (w) { return w.streak; }).length,
-        fromStory = locked.filter(function (w) { return w.story; }).length;
-    var lockedTxt = locked.length ? [fromStreak ? fromStreak + ' in streak lessons' : '', fromDlg ? fromDlg + ' in dialogues' : '', fromStory ? fromStory + ' in stories' : '']
-      .filter(Boolean).join(', ') : '';
-    body.innerHTML = '<div class="muted small">' + all.length + ' words unlocked in ' + THEMES.filter(function (t) { return themeWords(t.id).length; }).length +
-      ' categories · ' + allSeen + ' encountered' +
-      (locked.length ? '<br>' + locked.length + ' more waiting in your lessons (' + lockedTxt + '): they join as you open or finish them · ' + WORDS.length + ' in total' : '') + '</div>' +
+    var ahead = WORDS.length - all.length;
+    body.innerHTML = '<div class="muted small">' + WORDS.length + ' words in ' + THEMES.filter(function (t) { return themeWords(t.id).length; }).length +
+      ' categories · ' + allSeen + ' encountered' + (ahead ? ' · ' + ahead + ' still ahead in your lessons (dashed tiles)' : '') + '</div>' +
       '<div class="catgrid">' + THEMES.map(function (t) {
         var ws = themeWords(t.id);
         if (!ws.length) return '';
@@ -2457,7 +2465,7 @@
   }
   function viewWord(params) {
     var w = BY_ID[params.id];
-    if (!w || !isAvailable(w)) { location.hash = '#/words'; return; }
+    if (!w) { location.hash = '#/words'; return; }
     var t = THEMES.find(function (x) { return x.id === w.theme; }) || { id: '', label: 'Words' };
     var ws = themeWords(w.theme), i = ws.indexOf(w);
     var prev = ws[i - 1], next = ws[i + 1];
@@ -2478,6 +2486,10 @@
           (next ? '<a class="btn" href="#/word?id=' + encodeURIComponent(next.id) + '" aria-label="Next word">›</a>' : '') +
         '</span></div>' +
       '<div class="mastery"><i class="wt-swatch m' + lv + '"></i><span>' + LEVEL_NAMES[lv] + esc(dueTxt) + '</span></div>' +
+      (function () {
+        var src = wordSource(w);
+        return src ? '<div class="ahead-note small">Not in your flashcards yet: it joins when you ' + src.how + ' <a href="' + src.href + '">' + esc(src.txt) + '</a>.</div>' : '';
+      })() +
       '<section class="card">' + detailsHTML(w) + '</section>' +
     '</div>';
   }

@@ -24,7 +24,7 @@ account & sync, backup, and install help.
   A new word is first shown Arabic → English; once you pass it, the English → Arabic card joins the deck.
   Rate each card *Again / Hard / Good / Easy* and the app schedules the next review.
   New words come in at 2 a day by default (change it under Settings).
-- **Words**: category tiles (words in the category, how many you have encountered, and a bar of how well you know them).
+- **Words**: every word in the app, met or not (words from lessons you haven’t reached yet have dashed tiles, and their page says which lesson brings them into the flashcards); category tiles (words in the category, how many you have encountered, and a bar of how well you know them).
   Open one for a 3-column grid of Arabic-only tiles, shaded from white (never seen) through light olive to dark olive (mastered, 30+ days);
   tap a tile for the word's own page. The search box (English, French, Spanish, Arabic or transliteration) searches across all categories.
 - **Lessons**: a beginner conversation course of 9 short dialogues in Modern Standard Arabic, starring Antoine
