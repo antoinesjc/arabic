@@ -93,6 +93,7 @@ Settings → Time & language → Speech if there is none.
 - `js/cognates.js` — the “words you already know” module (same format, plus the related EN/FR/ES words)
 - `js/countries.js` — the Arabic-speaking countries theme
 - `js/lessons.js` — the conversation lessons and the new words they bring
+- `js/categories.js` — the Words categories (20) and which words go in the finer ones (family, food, travel, money, free time, colours, question words…)
 - `js/numbers.js` — the Numbers theme (0–19, the tens, 100, 200, 1,000, a million, half, ordinals), always in the deck, in counting order
 - `js/misbaha.js` — the misbaha sentence bank
 - `js/levantine.js` — the Levantine sentences (one per core word, linked by id)

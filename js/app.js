@@ -501,7 +501,7 @@
     var norm = function (t) { return strip(String(t)).replace(/[أإآٱ]/g, 'ا').replace(/[؟?]/g, '').trim(); };
     var byForm = {};
     WORDS.forEach(function (w) {
-      [w.ar].concat((w.forms || []).map(function (f) { return f[1]; })).forEach(function (f) {
+      [w.ar].concat(w.ar.split(' / '), (w.forms || []).map(function (f) { return f[1]; })).forEach(function (f) {
         if (/[\u0600-\u06FF]/.test(f)) { var k = norm(f); (byForm[k] = byForm[k] || []).indexOf(w) === -1 && byForm[k].push(w); }
       });
     });

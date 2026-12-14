@@ -13,10 +13,6 @@
     return { id: id, streak: streak, theme: theme, ar: ar, tr: tr, en: en, pos: pos, forms: forms, root: root, s: s, p: p };
   }
   var NEW = [
-    // missing from lesson 2: “you”
-    w('sw-anta', 's2', 'little', 'أَنْتَ', 'anta', 'you (to a man)', 'pronoun', [['to a woman', 'أَنْتِ', 'anti'], ['to several people', 'أَنْتُمْ', 'antum']], '—',
-      { ar: 'هَلْ أَنْتَ طَالِبٌ؟', tr: 'hal anta ṭālibun?', en: 'Are you a student?' },
-      [['هَلْ', 'hal', '(yes/no question)', ''], ['أَنْتَ', 'anta', 'you (m.)', 'to a woman: أَنْتِ (anti)'], ['طَالِبٌ', 'ṭālibun', 'a student', 'no word for “are”']]),
     // 11 · family
     w('sw-ibn', 's11', 'people', 'اِبْن', 'ibn', 'son', 'noun · masculine', [['plural', 'أَبْنَاء', 'abnāʾ']], 'ب ن ي',
       { ar: 'اِبْنِي طَالِبٌ فِي الْجَامِعَةِ.', tr: 'ibnī ṭālibun fi l-jāmiʿati.', en: 'My son is a student at the university.' },
