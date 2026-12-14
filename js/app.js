@@ -26,7 +26,7 @@
   // ─────────────────────────── State ───────────────────────────
   // Bump when the saved data gains new parts: an older copy of the app that sees newer data online updates
   // itself instead of saving over it.
-  var APP_VERSION = 16;
+  var APP_VERSION = 17;
   var DEFAULT_STATE = {
     version: 1,
     settings: { showH: true, color: 'green', direction: 'mixed', newPerDay: 2, lvNewPerDay: 5, perDayV: 2 },
@@ -37,6 +37,7 @@
     lessons: { opened: {}, done: {} }, // conversation lessons: id → time first opened / marked done
     misbaha: { cur: null, count: 0, done: {}, days: {} }, // current sentence + reps; sentences finished; per-day totals
     stories: { done: {} },       // story id → { at, best }
+    grammar: { done: {} },       // grammar lesson id → { at, best }
     streak: { done: {}, days: {} } // streak lessons: id → { at, best, xp }; day → XP earned that day
   };
 
@@ -69,6 +70,8 @@
     base.streak = { done: sk.done && typeof sk.done === 'object' ? sk.done : {}, days: sk.days && typeof sk.days === 'object' ? sk.days : {} };
     var so = s.stories && typeof s.stories === 'object' ? s.stories : {};
     base.stories = { done: so.done && typeof so.done === 'object' ? so.done : {} };
+    var gr = s.grammar && typeof s.grammar === 'object' ? s.grammar : {};
+    base.grammar = { done: gr.done && typeof gr.done === 'object' ? gr.done : {} };
     // one-time switch to 2 new words a day (asked for in Nov 2026); later changes in Settings are kept
     if (!((s.settings || {}).perDayV >= 2)) { base.settings.newPerDay = 2; base.settings.perDayV = 2; }
     // keep anything this version doesn't know about (data from a newer version), so it is never dropped
@@ -102,6 +105,8 @@
     out.misbaha.done = mergeCounts(a.misbaha.done, b.misbaha.done);
     out.stories = { done: Object.assign({}, b.stories.done, a.stories.done) };
     Object.keys(b.stories.done).forEach(function (k) { var x = a.stories.done[k], y = b.stories.done[k]; if (x) out.stories.done[k] = { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0) }; });
+    out.grammar = { done: Object.assign({}, b.grammar.done, a.grammar.done) };
+    Object.keys(b.grammar.done).forEach(function (k) { var x = a.grammar.done[k], y = b.grammar.done[k]; if (x) out.grammar.done[k] = { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0) }; });
     out.streak = { days: mergeCounts(a.streak.days, b.streak.days), done: Object.assign({}, a.streak.done) };
     Object.keys(b.streak.done).forEach(function (k) {
       var x = out.streak.done[k], y = b.streak.done[k];
@@ -192,7 +197,7 @@
   }
   // redraw with merged progress, but never in the middle of a card, exercise, story or misbaha round
   function quietRerender() {
-    if (['study', 'streak', 'story', 'misbaha'].indexOf(route) > -1) return;
+    if (['study', 'streak', 'story', 'grammar', 'misbaha'].indexOf(route) > -1) return;
     rerender();
   }
   var updating = false;
@@ -1495,17 +1500,52 @@
     var l = SL_BY_ID[params.id];
     if (!l) { location.hash = '#/lessons?tab=streak'; return; }
     if (slStatus(l) === 'locked') { toast('Finish Lesson ' + (l.n - 1) + ' first.'); location.hash = '#/lessons?tab=streak'; return; }
-    SP = { l: l, queue: l.exercises.map(function (_, i) { return i; }), pos: 0, total: l.exercises.length, right: 0, missed: {}, phase: 'intro' };
+    SP = { kind: 'streak', l: l, queue: l.exercises.map(function (_, i) { return i; }), pos: 0, total: l.exercises.length, right: 0, missed: {}, phase: 'intro' };
     renderSL();
+  }
+  // grammar lessons use the same player: an explanation page first, then the practice round
+  var GR = window.GRAMMAR || [], GR_BY_ID = {};
+  GR.forEach(function (g, i) { g.n = i + 1; GR_BY_ID[g.id] = g; });
+  function viewGrammarLesson(params) {
+    var g = GR_BY_ID[params.id];
+    if (!g) { location.hash = '#/lessons?tab=grammar'; return; }
+    SP = { kind: 'grammar', l: g, queue: g.exercises.map(function (_, i) { return i; }), pos: 0, total: g.exercises.length, right: 0, missed: {}, phase: 'intro' };
+    renderSL();
+  }
+  function slBack() { return SP && SP.kind === 'grammar' ? '#/lessons?tab=grammar' : '#/lessons?tab=streak'; }
+  function grammarLearnHTML(g) {
+    return g.sections.map(function (sec) {
+      var h = '<section class="gr-sec"><h2>' + esc(sec.h) + '</h2>' + (sec.text ? '<p>' + arMixed(sec.text) + '</p>' : '');
+      if (sec.table) h += '<div class="gr-table-wrap"><table class="gr-table"><thead><tr>' + sec.table.head.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        sec.table.rows.map(function (r) {
+          return '<tr>' + r.map(function (c) {
+            return isArabic(c) ? '<td class="ar-cell"><button class="gr-say ar" lang="ar" data-speak="' + esc(c.replace(/ـ/g, '')) + '">' + ar(c) + '</button></td>' : '<td>' + esc(c) + '</td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div>';
+      if (sec.examples) h += '<div class="gr-ex">' + sec.examples.map(function (x) {
+        return '<button class="gr-exrow" data-speak="' + esc(x[0]) + '"><span class="ar" lang="ar">' + arS(x[0]) + '</span><span class="gr-extr">' + trS(x[1], x[0]) + '</span><span class="gr-exen">' + esc(x[2]) + '</span></button>';
+      }).join('') + '</div>';
+      return h + '</section>';
+    }).join('');
   }
   function slTop() {
     var pct = SP.phase === 'intro' ? 0 : Math.round(SP.right / SP.total * 100);
-    return '<div class="sl-top"><a class="sl-x" href="#/lessons?tab=streak" aria-label="Quit the lesson">×</a>' +
+    return '<div class="sl-top"><a class="sl-x" href="' + slBack() + '" aria-label="Quit the lesson">×</a>' +
       '<div class="sl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div style="width:' + pct + '%"></div></div>' +
       '<span class="sl-count muted small">' + SP.right + '/' + SP.total + '</span></div>';
   }
   function renderSL() {
     var l = SP.l;
+    if (SP.phase === 'intro' && SP.kind === 'grammar') {
+      view.innerHTML = '<div class="sl-player gr">' + slTop() +
+        '<div class="sl-body"><div class="label">Grammar ' + l.n + ' · ' + esc(l.level) + '</div>' +
+          '<h1 class="sl-title">' + esc(l.lesson_title) + ' <span class="ar" lang="ar">' + ar(l.title_ar) + '</span></h1>' +
+          '<p class="muted" style="margin:0">' + esc(l.summary) + ' Tap any Arabic to hear it.</p>' +
+          grammarLearnHTML(l) + '</div>' +
+        '<div class="sl-foot"><button class="btn primary big sl-main" id="sl-go">Practise · ' + l.exercises.length + ' exercises</button></div></div>';
+      $('#sl-go').addEventListener('click', function () { SP.phase = 'ex'; renderSL(); window.scrollTo({ top: 0 }); });
+      return;
+    }
     if (SP.phase === 'intro') {
       view.innerHTML = '<div class="sl-player">' + slTop() +
         '<div class="sl-body"><div class="label">Lesson ' + l.n + ' · ' + esc(l.level) + '</div>' +
@@ -1688,6 +1728,14 @@
     var acc = Math.round((SP.total - mistakes) / SP.total * 100);
     var xp = XP_LESSON + (mistakes ? 0 : XP_PERFECT);
     var before = streakDays(), todayBefore = !!state.streak.days[dayKey()];
+    if (SP.kind === 'grammar') {
+      state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + xp;
+      var pg = state.grammar.done[l.id];
+      state.grammar.done[l.id] = { at: pg ? pg.at : Date.now(), best: Math.max(pg ? pg.best : 0, acc) };
+      save();
+      SP.result = { xp: xp, acc: acc, mistakes: mistakes, days: streakDays(), grew: !todayBefore, before: before, added: 0 };
+      return;
+    }
     var wasAvail = {};
     (streakCover()[l.id] || []).forEach(function (w) { wasAvail[w.id] = isAvailable(w); });
     state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + xp;
@@ -1700,7 +1748,8 @@
   }
   function renderSLEnd() {
     sfx('done');
-    var r = SP.result, l = SP.l, next = SL[SL.indexOf(l) + 1];
+    var r = SP.result, l = SP.l, list = SP.kind === 'grammar' ? GR : SL, next = list[list.indexOf(l) + 1];
+    var nextHref = next ? (SP.kind === 'grammar' ? '#/grammar?id=' : '#/streak?id=') + next.id : '';
     view.innerHTML = '<div class="sl-player sl-end">' +
       '<div class="sl-body center">' +
         '<div class="sl-big-flame' + (r.grew ? ' grow' : '') + '">' + flameIcon() + '<b>' + r.days + '</b></div>' +
@@ -1715,12 +1764,12 @@
         (r.added ? '<p class="small" style="margin:4px 0 0">' + r.added + ' new word' + (r.added === 1 ? '' : 's') + ' added to your Words page and flashcards.</p>' : '') +
       '</div>' +
       '<div class="sl-foot">' +
-        (next ? '<a class="btn primary big sl-main" href="#/streak?id=' + next.id + '">Next: ' + esc(next.lesson_title) + '</a>' : '') +
-        '<a class="btn big sl-main" href="#/lessons?tab=streak">Back to the path</a>' +
+        (next ? '<a class="btn primary big sl-main" href="' + nextHref + '">Next: ' + esc(next.lesson_title) + '</a>' : '') +
+        '<a class="btn big sl-main" href="' + slBack() + '">' + (SP.kind === 'grammar' ? 'Back to grammar' : 'Back to the path') + '</a>' +
       '</div></div>';
   }
   document.addEventListener('keydown', function (e) {
-    if (route !== 'streak' || !SP || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if ((route !== 'streak' && route !== 'grammar') || !SP || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
     if (e.key === 'Enter') {
       var n = $('#sl-next') || (!($('#sl-check') || {}).disabled && $('#sl-check')) || $('#sl-go');
       if (n) { e.preventDefault(); n.click(); }
@@ -1884,18 +1933,35 @@
     $('#sr-again').addEventListener('click', function (e) { e.preventDefault(); viewStory({ id: st.id }); });
   }
 
+  function viewGrammarList() {
+    var done = GR.filter(function (g) { return state.grammar.done[g.id]; }).length;
+    view.innerHTML = '<div class="stack" style="gap:22px">' + lessonTabs('grammar') +
+      '<div class="muted small">One rule per lesson: a short explanation with tables and examples you can listen to, then a practice round. ' + done + ' of ' + GR.length + ' done. Open any of them, in any order.</div>' +
+      '<div class="gr-list">' + GR.map(function (g) {
+        var d = state.grammar.done[g.id];
+        return '<a class="gr-card' + (d ? ' done' : '') + '" href="#/grammar?id=' + g.id + '">' +
+          '<span class="gr-num">' + (d ? '✓' : g.n) + '</span>' +
+          '<span class="gr-txt"><b>' + esc(g.lesson_title) + '</b><span class="muted small">' + esc(g.summary) + '</span></span>' +
+          '<span class="gr-ar ar" lang="ar">' + ar(g.title_ar) + '</span>' +
+        '</a>';
+      }).join('') + '</div>' +
+      '<p class="muted small" style="margin:0">Coming next: “of” (the iḍāfa construction), plurals, roots and patterns, and questions.</p>' +
+    '</div>';
+  }
   function lessonTabs(tab) {
     return '<div class="seg" role="tablist">' +
       '<a role="tab" href="#/lessons?tab=dialogues" aria-selected="' + (tab === 'dialogues') + '">Dialogues</a>' +
       '<a role="tab" href="#/lessons?tab=streak" aria-selected="' + (tab === 'streak') + '">' + flameIcon() + ' Streak</a>' +
-      '<a role="tab" href="#/lessons?tab=stories" aria-selected="' + (tab === 'stories') + '">Stories</a></div>';
+      '<a role="tab" href="#/lessons?tab=stories" aria-selected="' + (tab === 'stories') + '">Stories</a>' +
+      '<a role="tab" href="#/lessons?tab=grammar" aria-selected="' + (tab === 'grammar') + '">Grammar</a></div>';
   }
   function viewLessons(params) {
     var tab = params && params.tab || state.settings.lessonTab || 'streak';
-    if (['dialogues', 'streak', 'stories'].indexOf(tab) === -1) tab = 'streak';
+    if (['dialogues', 'streak', 'stories', 'grammar'].indexOf(tab) === -1) tab = 'streak';
     if (state.settings.lessonTab !== tab) { state.settings.lessonTab = tab; save(); }
     if (tab === 'streak') { viewStreakPath(); return; }
     if (tab === 'stories') { viewStories(); return; }
+    if (tab === 'grammar') { viewGrammarList(); return; }
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
     view.innerHTML = '<div class="stack" style="gap:28px">' + lessonTabs('dialogues') +
@@ -2451,7 +2517,7 @@
     else if (route === 'words') renderWords();
     else if (route === 'word') viewWord(currentParams());
     else if (route === 'lessons') viewLessons(currentParams());
-    else if (route === 'streak' || route === 'story') { /* players keep their own state; don't redraw mid-way */ }
+    else if (route === 'streak' || route === 'story' || route === 'grammar') { /* players keep their own state; don't redraw mid-way */ }
     else if (route === 'misbaha') viewMisbaha();
     else if (route === 'settings') viewSettings();
     else if (route === 'lesson') viewLesson(currentParams());
@@ -2460,21 +2526,22 @@
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'story', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'story', 'grammar', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
-    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' || name === 'story' ? 'lessons' : name;
+    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' || name === 'story' || name === 'grammar' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
     var pt = PAGE_TITLES[navName];
     $('#page-title').innerHTML = pt ? '<span>' + pt[0] + '</span><span class="ar" lang="ar" data-ar="' + pt[1] + '">' + ar(pt[1]) + '</span>' : '';
     document.body.classList.toggle('on-misbaha', name === 'misbaha');
-    document.body.classList.toggle('in-player', name === 'streak' || name === 'story');
+    document.body.classList.toggle('in-player', name === 'streak' || name === 'story' || name === 'grammar');
     if (name === 'study') viewStudy(currentParams());
     else if (name === 'words') viewWords(currentParams());
     else if (name === 'word') viewWord(currentParams());
     else if (name === 'lessons') viewLessons(currentParams());
     else if (name === 'streak') viewStreakLesson(currentParams());
     else if (name === 'story') viewStory(currentParams());
+    else if (name === 'grammar') viewGrammarLesson(currentParams());
     else if (name === 'misbaha') viewMisbaha();
     else if (name === 'settings') viewSettings();
     else if (name === 'lesson') viewLesson(currentParams());

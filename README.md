@@ -41,6 +41,9 @@ account & sync, backup, and install help.
 - **Lessons → Stories**: short stories (`js/stories.js`), read one sentence at a time with audio; tap a sentence for its word-by-word
   breakdown, toggle transliteration and English, and answer comprehension questions along the way. Finishing a story earns XP for the
   streak and adds its words to Words and flashcards.
+- **Lessons → Grammar**: one rule per lesson (`js/grammar.js`): an explanation page with tables and tap-to-hear examples, then a practice
+  round in the same player as the streak lessons. Six so far: al- and sun letters, masculine/feminine, sentences without “is” and adjectives,
+  attached pronouns, present tense, past tense. Finishing one earns XP for the streak.
 - **Misbaha**: a hanging string of 10 beads around a big centre bead. You get a full sentence built only from words
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
   The screen fits without scrolling; the sentence card folds down to just the Arabic (tap “Transliteration, meaning & words” to open it).
