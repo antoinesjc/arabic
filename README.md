@@ -32,12 +32,12 @@ account & sync, backup, and install help.
   English, audio and a word-by-word breakdown; “Play my part” hides your lines so you say them first.
   A lesson’s new words join their themes on the Words page and your flashcards as soon as you open the lesson,
   and they are introduced before other new words.
-- **Lessons → Streak lessons**: a Duolingo-style path of 10 bite-sized beginner lessons (`js/streak.js`, one JSON-style object per lesson:
+- **Lessons → Streak lessons**: a Duolingo-style path of 20 bite-sized beginner lessons (`js/streak.js` for 1–10, `js/streak2.js` for 11–20, one JSON-style object per lesson:
   target vocabulary + 10 exercises of four types: multiple choice, word bank, fill in the blank, translate into Arabic).
   Each answer gets instant feedback with a short explanation; missed exercises come back at the end. A lesson unlocks the next one,
   earns 10 XP (+5 for no mistakes), and one lesson a day keeps the streak going. Typed answers ignore vowels and alif/hamza spelling;
   without an Arabic keyboard, “Use word tiles” turns a translation into tiles. Finishing a lesson adds its words to the Words page and the
-  flashcards: the 10 words that weren’t in the database yet (defined in `js/streak.js`) and the existing ones it teaches. The original dialogues are under the Dialogues tab.
+  flashcards: the words that weren’t in the database yet (defined next to the lessons, with `streak: <lesson id>`) and the existing ones it teaches. The original dialogues are under the Dialogues tab.
 - **Lessons → Stories**: short stories (`js/stories.js`), read one sentence at a time with audio; tap a sentence for its word-by-word
   breakdown, toggle transliteration and English, and answer comprehension questions along the way. Finishing a story earns XP for the
   streak and adds its words to Words and flashcards.
