@@ -2432,8 +2432,15 @@
     }
     var all = availWords();
     var allSeen = all.filter(isStarted).length;
-    body.innerHTML = '<div class="muted small">' + all.length + ' words in ' + THEMES.filter(function (t) { return themeWords(t.id).length; }).length +
-      ' categories · ' + allSeen + ' encountered</div>' +
+    // words still waiting in lessons and stories, so the total makes sense
+    var locked = WORDS.filter(function (w) { return !isAvailable(w); });
+    var fromDlg = locked.filter(function (w) { return w.lesson; }).length, fromStreak = locked.filter(function (w) { return w.streak; }).length,
+        fromStory = locked.filter(function (w) { return w.story; }).length;
+    var lockedTxt = locked.length ? [fromStreak ? fromStreak + ' in streak lessons' : '', fromDlg ? fromDlg + ' in dialogues' : '', fromStory ? fromStory + ' in stories' : '']
+      .filter(Boolean).join(', ') : '';
+    body.innerHTML = '<div class="muted small">' + all.length + ' words unlocked in ' + THEMES.filter(function (t) { return themeWords(t.id).length; }).length +
+      ' categories · ' + allSeen + ' encountered' +
+      (locked.length ? '<br>' + locked.length + ' more waiting in your lessons (' + lockedTxt + '): they join as you open or finish them · ' + WORDS.length + ' in total' : '') + '</div>' +
       '<div class="catgrid">' + THEMES.map(function (t) {
         var ws = themeWords(t.id);
         if (!ws.length) return '';
