@@ -1287,6 +1287,11 @@
 
       '<section class="panel"><h2>Install the app</h2>' + installHTML() + '</section>' +
 
+      '<section class="panel"><h2>Sound</h2>' +
+        '<div class="field"><label for="s-sfx">Sound effects<span class="muted small" style="display:block;font-weight:400">A chime when you’re right, a soft “bwomp” when you’re not (lessons and stories)</span></label><input type="checkbox" class="switch" id="s-sfx"' + (st.sfx !== false ? ' checked' : '') + '></div>' +
+        '<div class="field"><span>Try them</span><span style="display:flex;gap:8px"><button class="btn" id="s-sfx-r">Right</button><button class="btn" id="s-sfx-w">Wrong</button></span></div>' +
+      '</section>' +
+
       '<section class="panel"><h2>About</h2>' +
         '<p class="small muted" style="margin:0 0 6px">Audio: ' + (arVoice ? esc(arVoice.name) + ' (' + esc(arVoice.lang) + ')' : 'your device’s default Arabic voice (the browser doesn’t name it)') + '. <button class="btn" id="test-voice" style="min-height:36px;margin-left:6px">' + speakerIcon() + ' Test</button></p>' +
         '<p class="small muted" style="margin:0">' + WORDS.length + ' words · ' + (window.LESSONS || []).length + ' lessons · ' + MB.length + ' misbaha sentences (' + MB.filter(mbEligible).length + ' unlocked by the words you know)</p>' +
@@ -1295,6 +1300,9 @@
 
     $('#s-h').addEventListener('change', function (e) { st.showH = e.target.checked; save(); renderControls(); viewSettings(); });
     $('#s-fade').addEventListener('change', function (e) { st.fade = parseInt(e.target.value, 10); save(); viewSettings(); });
+    $('#s-sfx').addEventListener('change', function (e) { st.sfx = e.target.checked; save(); if (st.sfx) sfx('right'); });
+    $('#s-sfx-r').addEventListener('click', function () { var was = st.sfx; st.sfx = true; sfx('right'); st.sfx = was; });
+    $('#s-sfx-w').addEventListener('click', function () { var was = st.sfx; st.sfx = true; sfx('wrong'); st.sfx = was; });
     $('#s-sil').addEventListener('change', function (e) { st.silent = e.target.checked; save(); viewSettings(); });
     $('#s-sw').addEventListener('click', function (e) {
       var b = e.target.closest('[data-color]'); if (!b) return;
@@ -1349,6 +1357,51 @@
         (nx ? '<a class="btn primary" href="#/lesson?id=' + nx.id + '">' + (lessonStatus(nx) === 'open' ? 'Continue' : 'Start') + ' Lesson ' + nx.n + '</a>' : '') +
         '<a class="btn" href="#/lessons">All lessons</a></div>' +
     '</section>';
+  }
+
+  // ─────────────────────────── Sound effects ───────────────────────────
+  // Made on the device with the Web Audio API (no files to download, works offline).
+  var actx = null;
+  function audioCtx() {
+    if (!actx) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; actx = new C(); }
+    if (actx.state === 'suspended') actx.resume();
+    return actx;
+  }
+  function tone(ctx, at, freq, len, type, vol, slideTo) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, at);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, at + len);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vol, at + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(at); o.stop(at + len + 0.02);
+  }
+  // correct: a bright rising two-note chime · wrong: a soft falling “bwomp”
+  function sfx(kind) {
+    if (state.settings.sfx === false) return 0;
+    var ctx = audioCtx(); if (!ctx) return 0;
+    var t = ctx.currentTime + 0.01;
+    if (kind === 'right') {
+      tone(ctx, t, 784, 0.16, 'sine', 0.22); tone(ctx, t, 1568, 0.12, 'sine', 0.05);          // G5 + sparkle
+      tone(ctx, t + 0.11, 1175, 0.32, 'sine', 0.24); tone(ctx, t + 0.11, 2350, 0.2, 'sine', 0.05); // D6 + sparkle
+      return 380;
+    }
+    if (kind === 'wrong') {
+      tone(ctx, t, 311, 0.2, 'triangle', 0.22, 290);
+      tone(ctx, t + 0.17, 233, 0.38, 'triangle', 0.22, 196);
+      return 520;
+    }
+    if (kind === 'done') {
+      [523, 659, 784, 1047].forEach(function (f, i) { tone(ctx, t + i * 0.1, f, i === 3 ? 0.5 : 0.18, 'sine', 0.2); });
+      return 800;
+    }
+    return 0;
+  }
+  // play a sound, then let the voice speak once it's finished
+  function sfxThenSpeak(kind, text) {
+    var wait = sfx(kind);
+    if (text) setTimeout(function () { speak(text); }, wait);
   }
 
   // ─────────────────────────── Streak lessons (Duolingo-style) ───────────────────────────
@@ -1604,7 +1657,7 @@
     if (ok) { SP.right++; } else if (!SP.missed[ex.id]) { SP.missed[ex.id] = true; }
     if (!ok) SP.queue.push(SP.queue[SP.pos]); // missed exercises come back at the end
     var arAns = exAnswerAr(ex);
-    speak(arAns);
+    sfxThenSpeak(ok ? 'right' : 'wrong', arAns);
     var foot = $('#sl-foot');
     foot.className = 'sl-foot sheet ' + (ok ? 'ok' : 'no');
     foot.innerHTML = '<div class="sl-fb">' +
@@ -1646,6 +1699,7 @@
     SP.result = { xp: xp, acc: acc, mistakes: mistakes, days: streakDays(), grew: !todayBefore, before: before, added: added };
   }
   function renderSLEnd() {
+    sfx('done');
     var r = SP.result, l = SP.l, next = SL[SL.indexOf(l) + 1];
     view.innerHTML = '<div class="sl-player sl-end">' +
       '<div class="sl-body center">' +
@@ -1777,8 +1831,8 @@
       b.addEventListener('click', function () {
         var qi = +b.closest('[data-q]').getAttribute('data-q'), oi = +b.getAttribute('data-qo'), q = SR.st.questions[qi];
         SR.tried = SR.tried || {};
-        if (oi === q.correct_index) { SR.answered[qi] = oi; if (isArabic(q.options[oi])) speak(q.options[oi]); }
-        else { (SR.tried[qi] = SR.tried[qi] || []).push(oi); SR.missed[qi] = true; }
+        if (oi === q.correct_index) { SR.answered[qi] = oi; sfxThenSpeak('right', isArabic(q.options[oi]) ? q.options[oi] : null); }
+        else { sfx('wrong'); (SR.tried[qi] = SR.tried[qi] || []).push(oi); SR.missed[qi] = true; }
         renderStory(); scrollStoryEnd();
       });
     });
@@ -1810,6 +1864,7 @@
     save();
     var added = prev ? 0 : (streakCover()[st.id] || []).filter(function (w) { return !wasAvail[w.id]; }).length;
     var days = streakDays();
+    sfx('done');
     view.innerHTML = '<div class="sl-player sl-end">' +
       '<div class="sl-body center">' +
         '<div class="sl-big-flame' + (!todayBefore ? ' grow' : '') + '">' + flameIcon() + '<b>' + days + '</b></div>' +
