@@ -44,6 +44,11 @@ account & sync, backup, and install help.
 - **Lessons → Grammar**: one rule per lesson (`js/grammar.js`): an explanation page with tables and tap-to-hear examples, then a practice
   round in the same player as the streak lessons. Six so far: al- and sun letters, masculine/feminine, sentences without “is” and adjectives,
   attached pronouns, present tense, past tense. Finishing one earns XP for the streak.
+- **Lessons → Focus**: the questions people ask you, with your own answers to learn by heart (`js/focus.js`), in four circles
+  that widen out from you: 1 Me, 2 My day, 3 What I like, 4 Everything else (only circle 1 is built so far). Each question
+  has a short and a long answer with audio, transliteration and a word-by-word breakdown. Practice: hear the question,
+  answer aloud, reveal, rate yourself (Not yet / Almost / I knew it); questions come back on a 0-1-3-7-14-30-60-day schedule.
+  Opening a circle adds its new words to Words and flashcards.
 - **Misbaha**: a hanging string of 10 beads around a big centre bead. You get a full sentence built only from words
   you have already studied; say it out loud and swipe one bead down per repetition (or tap, or press Space).
   The screen fits without scrolling; the sentence card folds down to just the Arabic (tap “Transliteration, meaning & words” to open it).
@@ -93,7 +98,8 @@ Settings → Time & language → Speech if there is none.
 - `js/cognates.js` — the “words you already know” module (same format, plus the related EN/FR/ES words)
 - `js/countries.js` — the Arabic-speaking countries theme
 - `js/lessons.js` — the conversation lessons and the new words they bring
-- `js/categories.js` — the Words categories (20) and which words go in the finer ones (family, food, travel, money, free time, colours, question words…)
+- `js/focus.js` — the Focus circles, their question cards and the new words they bring
+- `js/categories.js` — the Words categories (21) and which words go in the finer ones (family, food, travel, money, free time, colours, question words…)
 - `js/numbers.js` — the Numbers theme (0–19, the tens, 100, 200, 1,000, a million, half, ordinals), always in the deck, in counting order
 - `js/misbaha.js` — the misbaha sentence bank
 - `js/levantine.js` — the Levantine sentences (one per core word, linked by id)

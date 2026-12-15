@@ -10,6 +10,7 @@
     { id: 'questions', label: 'Question words' },
     { id: 'little', label: 'Pronouns & little words' },
     { id: 'people', label: 'People & jobs' },
+    { id: 'study', label: 'Work & studies' },
     { id: 'family', label: 'Family' },
     { id: 'food', label: 'Food & drink' },
     { id: 'places', label: 'Places in town' },
@@ -33,6 +34,7 @@
     nature: ['sw-sayf', 'sw-shitaa', 'sw-rabi', 'sw-kharif', 'harr', 'barid'],
     travel: ['lw-taira', 'sw-tadhkira', 'sw-jawaz', 'sw-haqiba', 'sw-rihla', 'sw-matar', 'sw-funduq', 'safara', 'lw-mahatta', 'lw-mitru'],
     money: ['mal', 'lw-hisab', 'lw-dirham', 'lw-dinar', 'sw-ghali', 'sw-rakhis', 'lw-bikam', 'ishtara', 'suq', 'lw-dukkan'],
+    study: ['talib', 'lw-ustadh', 'lw-jamia', 'madrasa', 'maktab', 'amal', 'lw-sharika', 'st-muwazzaf', 'lugha'],
     leisure: ['sw-riyada', 'sw-musiqa', 'sw-qiraa', 'sw-film', 'sw-sinima'],
     colours: ['sw-lawn', 'sw-abyad', 'sw-aswad', 'sw-ahmar', 'sw-akhdar', 'sw-azraq'],
     questions: ['lw-kayfa', 'lw-ma', 'lw-ayna', 'lw-mata', 'lw-hal', 'lw-kam', 'lw-limadha', 'lw-madha', 'sw-kamsaa']

@@ -26,7 +26,7 @@
   // ─────────────────────────── State ───────────────────────────
   // Bump when the saved data gains new parts: an older copy of the app that sees newer data online updates
   // itself instead of saving over it.
-  var APP_VERSION = 17;
+  var APP_VERSION = 18;
   var DEFAULT_STATE = {
     version: 1,
     settings: { showH: true, color: 'green', direction: 'mixed', newPerDay: 2, lvNewPerDay: 5, perDayV: 2 },
@@ -38,6 +38,7 @@
     misbaha: { cur: null, count: 0, done: {}, days: {} }, // current sentence + reps; sentences finished; per-day totals
     stories: { done: {} },       // story id → { at, best }
     grammar: { done: {} },       // grammar lesson id → { at, best }
+    focus: { opened: {}, cards: {} }, // focus circles: id → first opened; question id → { box, due, last }
     streak: { done: {}, days: {} } // streak lessons: id → { at, best, xp }; day → XP earned that day
   };
 
@@ -72,6 +73,8 @@
     base.stories = { done: so.done && typeof so.done === 'object' ? so.done : {} };
     var gr = s.grammar && typeof s.grammar === 'object' ? s.grammar : {};
     base.grammar = { done: gr.done && typeof gr.done === 'object' ? gr.done : {} };
+    var fo = s.focus && typeof s.focus === 'object' ? s.focus : {};
+    base.focus = { opened: fo.opened && typeof fo.opened === 'object' ? fo.opened : {}, cards: fo.cards && typeof fo.cards === 'object' ? fo.cards : {} };
     // one-time switch to 2 new words a day (asked for in Nov 2026); later changes in Settings are kept
     if (!((s.settings || {}).perDayV >= 2)) { base.settings.newPerDay = 2; base.settings.perDayV = 2; }
     // keep anything this version doesn't know about (data from a newer version), so it is never dropped
@@ -107,6 +110,7 @@
     Object.keys(b.stories.done).forEach(function (k) { var x = a.stories.done[k], y = b.stories.done[k]; if (x) out.stories.done[k] = { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0) }; });
     out.grammar = { done: Object.assign({}, b.grammar.done, a.grammar.done) };
     Object.keys(b.grammar.done).forEach(function (k) { var x = a.grammar.done[k], y = b.grammar.done[k]; if (x) out.grammar.done[k] = { at: Math.min(x.at, y.at), best: Math.max(x.best || 0, y.best || 0) }; });
+    out.focus = { opened: mergeFirst(a.focus.opened, b.focus.opened), cards: mergeCards(a.focus.cards, b.focus.cards) };
     out.streak = { days: mergeCounts(a.streak.days, b.streak.days), done: Object.assign({}, a.streak.done) };
     Object.keys(b.streak.done).forEach(function (k) {
       var x = out.streak.done[k], y = b.streak.done[k];
@@ -197,7 +201,7 @@
   }
   // redraw with merged progress, but never in the middle of a card, exercise, story or misbaha round
   function quietRerender() {
-    if (['study', 'streak', 'story', 'grammar', 'misbaha'].indexOf(route) > -1) return;
+    if (['study', 'streak', 'story', 'grammar', 'focus', 'misbaha'].indexOf(route) > -1) return;
     rerender();
   }
   var updating = false;
@@ -506,10 +510,10 @@
       });
     });
     streakCoverMap = {};
-    (window.STREAK || []).concat(window.STORIES || []).forEach(function (l) {
-      var list = WORDS.filter(function (w) { return w.streak === l.id || w.story === l.id; });
-      (l.target_vocabulary || l.vocabulary).forEach(function (v) {
-        v.arabic.split(' / ').forEach(function (part) { (byForm[norm(part)] || []).forEach(function (w) { if (list.indexOf(w) === -1) list.push(w); }); });
+    (window.STREAK || []).concat(window.STORIES || [], window.FOCUS || []).forEach(function (l) {
+      var list = WORDS.filter(function (w) { return w.streak === l.id || w.story === l.id || w.focus === l.id; });
+      (l.target_vocabulary || l.vocabulary || []).forEach(function (v) {
+        (typeof v === 'string' ? v : v.arabic).split(' / ').forEach(function (part) { (byForm[norm(part)] || []).forEach(function (w) { if (list.indexOf(w) === -1) list.push(w); }); });
       });
       streakCoverMap[l.id] = list;
     });
@@ -517,12 +521,12 @@
   }
   function streakUnlocked(w) {
     var c = streakCover();
-    return Object.keys(state.streak.done).concat(Object.keys(state.stories.done)).some(function (id) { return (c[id] || []).indexOf(w) > -1; });
+    return Object.keys(state.streak.done).concat(Object.keys(state.stories.done), Object.keys(state.focus.opened)).some(function (id) { return (c[id] || []).indexOf(w) > -1; });
   }
   function isAvailable(w) {
     if (w.always) return true;
     if (w.lesson && state.lessons.opened[w.lesson]) return true;
-    if (!w.lesson && !w.streak && !w.story) return true;
+    if (!w.lesson && !w.streak && !w.story && !w.focus) return true;
     return streakUnlocked(w);
   }
   function availWords() { return WORDS.filter(isAvailable); }
@@ -538,9 +542,12 @@
     (window.STORIES || []).forEach(function (l) {
       if (state.stories.done[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
     });
+    (window.FOCUS || []).forEach(function (l) {
+      if (state.focus.opened[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
+    });
     var seen = {};
     first.forEach(function (w) { seen[w.id] = 1; });
-    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak && !w.story) || w.always) && !seen[w.id]; }));
+    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak && !w.story && !w.focus) || w.always) && !seen[w.id]; }));
   }
 
   function wordStatus(w) {
@@ -1948,20 +1955,210 @@
       '<p class="muted small" style="margin:0">Coming next: “of” (the iḍāfa construction), plurals, roots and patterns, and questions.</p>' +
     '</div>';
   }
+  // ─────────────────────────── Focus learning ───────────────────────────
+  // Questions people ask you, with your own answers to memorise, in circles that widen out from you.
+  // Practice: hear the question, say your answer aloud, reveal it, rate yourself; spaced like a Leitner box.
+  var FOC = window.FOCUS || [];
+  var FOC_BY_ID = {};
+  FOC.forEach(function (c) { FOC_BY_ID[c.id] = c; });
+  var FOC_GAPS = [0, 1, 3, 7, 14, 30, 60];      // days until the card comes back, by box
+  var XP_FOCUS = 10, FOC_SESSION = 8;
+  function focCard(id) { return state.focus.cards[id]; }
+  function focDue(c) { return c.cards.filter(function (k) { var s = focCard(k.id); return s && s.due <= Date.now(); }); }
+  function focNew(c) { return c.cards.filter(function (k) { return !focCard(k.id); }); }
+  function focKnown(c) { return c.cards.filter(function (k) { var s = focCard(k.id); return s && s.box >= 3; }).length; }
+  function focLen() { return state.settings.focusLen === 'short' ? 'short' : 'long'; }
+
+  function focusRings(active) {
+    // four concentric rings, “me” in the middle
+    var R = [44, 82, 120, 158], cx = 170, cy = 170;
+    var out = '<svg class="fc-rings" viewBox="0 0 340 340" role="img" aria-label="Four circles: me, my day, what I like, everything else">';
+    for (var i = 3; i >= 0; i--) {
+      var c = FOC[i], on = c && c.cards.length, cls = 'fc-ring r' + (i + 1) + (on ? ' on' : '') + (active === (c && c.id) ? ' sel' : '');
+      out += '<circle class="' + cls + '" cx="' + cx + '" cy="' + cy + '" r="' + R[i] + '"/>';
+    }
+    out += '<text class="fc-rt me" x="170" y="166" text-anchor="middle">' + esc(FOC[0].title_ar ? strip(FOC[0].title_ar) : 'Me') + '</text>' +
+      '<text class="fc-rl me" x="170" y="186" text-anchor="middle">Me</text>';
+    [[1, 'My day'], [2, 'What I like'], [3, 'Everything else']].forEach(function (x) {
+      out += '<text class="fc-rl" x="170" y="' + (cy - R[x[0]] + 22) + '" text-anchor="middle">' + x[1] + '</text>';
+    });
+    return out + '</svg>';
+  }
+  function viewFocusList() {
+    view.innerHTML = '<div class="stack" style="gap:22px">' + lessonTabs('focus') +
+      '<div class="muted small">The questions people ask you, with your own answers to learn by heart. It starts with you at the centre and widens out, one circle at a time.</div>' +
+      '<div class="fc-hero">' + focusRings() + '</div>' +
+      '<div class="fc-list">' + FOC.map(function (c) {
+        if (!c.cards.length) return '<div class="fc-circle soon"><span class="fc-n">' + c.n + '</span><span class="fc-txt"><b>' + esc(c.title) +
+          '</b><span class="muted small">' + esc(c.blurb) + '</span></span><span class="pill">Coming next</span></div>';
+        var due = focDue(c).length, nw = focNew(c).length, known = focKnown(c);
+        return '<a class="fc-circle" href="#/focus?id=' + c.id + '"><span class="fc-n">' + c.n + '</span>' +
+          '<span class="fc-txt"><b>' + esc(c.title) + ' <span class="ar" lang="ar">' + ar(c.title_ar) + '</span></b>' +
+          '<span class="muted small">' + esc(c.blurb) + '</span>' +
+          '<span class="small">' + c.cards.length + ' questions · ' + known + ' known' + (due ? ' · ' + due + ' to review' : nw < c.cards.length && nw ? ' · ' + nw + ' new' : '') + '</span></span>' +
+          '<span class="fc-go">›</span></a>';
+      }).join('') + '</div></div>';
+  }
+
+  var FV = { open: {}, bd: {}, show: {} };      // circle page: which answers are open
+  function focAnswer(k, len) {
+    var x = k[len];
+    return '<div class="fc-ans">' +
+      '<div class="fc-ans-row">' + speakBtn(x.ar, true) + '<div class="ar fc-ar" lang="ar">' + arS(x.ar) + '</div></div>' +
+      '<div class="fc-tr">' + trS(x.tr, x.ar) + '</div><div class="fc-en">' + esc(x.en) + '</div></div>';
+  }
+  function focBreakdown(k) {
+    return '<div class="bd fc-bd">' + k.long.p.map(function (r) {
+      return '<div class="bd-row"><span class="ar" lang="ar">' + ar(r[0]) + '</span><span class="tr">' + esc(r[1]) + '</span>' +
+        '<span><strong>' + esc(r[2]) + '</strong>' + (r[3] ? '<span class="note">' + arMixed(r[3]) + '</span>' : '') + '</span></div>';
+    }).join('') + '</div>';
+  }
+  function viewFocus(params) {
+    var c = FOC_BY_ID[params.id];
+    if (!c || !c.cards.length) { location.hash = '#/lessons?tab=focus'; return; }
+    if (params.mode === 'practice') { startFocusPractice(c); return; }
+    var wasAvail = {};
+    if (!state.focus.opened[c.id]) {
+      (streakCover()[c.id] || []).forEach(function (w) { wasAvail[w.id] = isAvailable(w); });
+      state.focus.opened[c.id] = Date.now(); save();
+      var added = (streakCover()[c.id] || []).filter(function (w) { return !wasAvail[w.id]; }).length;
+      if (added) toastMsg(added + ' new words added to your Words page and flashcards.');
+    }
+    renderFocus(c);
+  }
+  function renderFocus(c) {
+    var len = focLen(), due = focDue(c).length, nw = focNew(c).length;
+    var todo = Math.min(FOC_SESSION, due + nw);
+    view.innerHTML = '<div class="stack fc-page" style="gap:18px">' +
+      '<a class="back" href="#/lessons?tab=focus">← Focus</a>' +
+      '<div class="cat-head"><div><div class="label">Circle ' + c.n + '</div><h1>' + esc(c.title) + ' <span class="ar" lang="ar">' + ar(c.title_ar) + '</span></h1>' +
+        '<div class="muted small">' + c.cards.length + ' questions · ' + focKnown(c) + ' known · ' + (due ? due + ' to review' : nw ? nw + ' not practised yet' : 'nothing due today') + '</div></div>' +
+        '<a class="btn primary" href="#/focus?id=' + c.id + '&mode=practice">' + (todo ? 'Practise ' + todo : 'Practise all') + '</a></div>' +
+      '<div class="fc-tools"><div class="seg seg2" role="tablist" aria-label="Answer length">' +
+        '<button role="tab" data-len="short" aria-selected="' + (len === 'short') + '">Short answers</button>' +
+        '<button role="tab" data-len="long" aria-selected="' + (len === 'long') + '">Long answers</button></div>' +
+        (state.settings.showH ? vowelBtn() : '') + '</div>' +
+      '<div class="fc-cards">' + c.cards.map(function (k, i) {
+        var s = focCard(k.id), lvl = !s ? '' : s.box >= 3 ? ' known' : ' learning';
+        return '<div class="fc-card' + lvl + '" data-k="' + k.id + '">' +
+          '<div class="fc-q-row"><span class="fc-qn">' + (i + 1) + '</span>' + speakBtn(k.q.ar, true) +
+            '<div class="fc-q"><div class="ar fc-qar" lang="ar">' + arS(k.q.ar) + '</div><div class="fc-tr">' + trS(k.q.tr, k.q.ar) + '</div><div class="muted small">' + esc(k.q.en) + '</div></div></div>' +
+          (FV.show[k.id] ? focAnswer(k, len) +
+            (k.note ? '<div class="fc-note">' + esc(k.note) + '</div>' : '') +
+            '<button class="sr-reveal" data-fbd="' + k.id + '">' + (FV.bd[k.id] ? 'Hide' : 'Word by word') + ' (long answer)</button>' +
+            (FV.bd[k.id] ? focBreakdown(k) : '')
+          : '<button class="btn fc-show" data-fshow="' + k.id + '">Show my answer</button>') +
+        '</div>';
+      }).join('') + '</div>' +
+      '<p class="muted small" style="margin:0">Tip: cover the answer, say it out loud, then check. Practice mode does this for you and brings each question back when you’re about to forget it.</p>' +
+    '</div>';
+    $all('[data-len]').forEach(function (b) { b.addEventListener('click', function () { state.settings.focusLen = b.getAttribute('data-len'); save(); renderFocus(c); }); });
+    $all('[data-fshow]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-fshow'); FV.show[id] = true; renderFocus(c); var k = c.cards.find(function (x) { return x.id === id; }); speak(k[focLen()].ar); }); });
+    $all('[data-fbd]').forEach(function (b) { b.addEventListener('click', function () { var id = b.getAttribute('data-fbd'); FV.bd[id] = !FV.bd[id]; renderFocus(c); }); });
+  }
+  function toastMsg(t) {
+    var el = document.createElement('div'); el.className = 'fc-toast'; el.textContent = t;
+    document.body.appendChild(el); setTimeout(function () { el.classList.add('out'); }, 2600); setTimeout(function () { el.remove(); }, 3200);
+  }
+
+  var FP = null; // practice: { c, queue: [card], pos, revealed, again: {}, n, rated: {knew, almost, not} }
+  function startFocusPractice(c) {
+    if (!state.focus.opened[c.id]) { state.focus.opened[c.id] = Date.now(); save(); }
+    var due = focDue(c).sort(function (a, b) { return focCard(a.id).due - focCard(b.id).due; });
+    var q = due.concat(focNew(c)).slice(0, FOC_SESSION);
+    if (!q.length) q = c.cards.slice().sort(function () { return Math.random() - 0.5; }).slice(0, FOC_SESSION); // nothing due: free review
+    FP = { c: c, queue: q, pos: 0, revealed: false, total: q.length, done: 0, score: { knew: 0, almost: 0, not: 0 }, seen: {} };
+    renderFP(); speak(q[0].q.ar);
+  }
+  function renderFP() {
+    var c = FP.c, k = FP.queue[FP.pos], len = focLen();
+    var pct = Math.round(FP.done / FP.total * 100);
+    var body = '<div class="label">Circle ' + c.n + ' · ' + esc(c.title) + '</div>' +
+      '<div class="fp-q">' + speakBtn(k.q.ar) + '<div><div class="ar fp-qar" lang="ar">' + arS(k.q.ar) + '</div>' +
+        '<div class="fc-tr">' + trS(k.q.tr, k.q.ar) + '</div><div class="muted small">' + esc(k.q.en) + '</div></div></div>';
+    if (!FP.revealed) {
+      body += '<div class="fp-hint">Answer out loud' + (len === 'long' ? ', with as much detail as you can' : '') + '. Then check.</div>';
+    } else {
+      body += '<div class="label" style="margin-top:6px">' + (len === 'long' ? 'Your long answer' : 'Your short answer') + '</div>' + focAnswer(k, len) +
+        (k.note ? '<div class="fc-note">' + esc(k.note) + '</div>' : '');
+    }
+    var foot = !FP.revealed
+      ? '<button class="btn primary big sl-main" id="fp-reveal">Show the answer</button>'
+      : '<div class="fp-rate">' +
+          '<button class="btn big fp-not" data-rate="not">Not yet</button>' +
+          '<button class="btn big fp-almost" data-rate="almost">Almost</button>' +
+          '<button class="btn primary big fp-knew" data-rate="knew">I knew it</button></div>';
+    view.innerHTML = '<div class="sl-player fp">' +
+      '<div class="sl-top"><a class="sl-x" href="#/focus?id=' + c.id + '" aria-label="Stop practising">×</a>' +
+        '<div class="sl-bar"><div style="width:' + pct + '%"></div></div></div>' +
+      '<div class="sr-tools"><div class="seg seg2" role="tablist" aria-label="Answer length">' +
+        '<button role="tab" data-len="short" aria-selected="' + (len === 'short') + '">Short</button>' +
+        '<button role="tab" data-len="long" aria-selected="' + (len === 'long') + '">Long</button></div>' +
+        (state.settings.showH ? vowelBtn() : '') + '</div>' +
+      '<div class="sl-body fp-body" data-k="' + k.id + '">' + body + '</div>' +
+      '<div class="sl-foot">' + foot + '</div></div>';
+    $all('[data-len]').forEach(function (b) { b.addEventListener('click', function () { state.settings.focusLen = b.getAttribute('data-len'); save(); renderFP(); }); });
+    var rv = $('#fp-reveal');
+    if (rv) rv.addEventListener('click', function () { FP.revealed = true; renderFP(); speak(k[focLen()].ar); });
+    $all('[data-rate]').forEach(function (b) { b.addEventListener('click', function () { rateFP(b.getAttribute('data-rate')); }); });
+  }
+  function rateFP(r) {
+    var k = FP.queue[FP.pos], s = focCard(k.id) || { box: 0 }, now = Date.now();
+    var first = !FP.seen[k.id]; FP.seen[k.id] = true;
+    if (first) FP.score[r]++;
+    if (r === 'knew') s.box = Math.min(FOC_GAPS.length - 1, (s.box || 0) + 1);
+    else if (r === 'not') s.box = 0;
+    else s.box = Math.max(1, s.box || 0);
+    s.due = startOfDay() + FOC_GAPS[s.box] * DAY;
+    s.last = now;
+    state.focus.cards[k.id] = s; save();
+    if (r === 'knew') sfx('right'); else if (r === 'not') sfx('wrong');
+    FP.requeued = FP.requeued || {};
+    if (r === 'not' && !FP.requeued[k.id]) { FP.requeued[k.id] = true; FP.queue.push(k); FP.total++; } // once more at the end
+    FP.done++; FP.pos++; FP.revealed = false;
+    if (FP.pos >= FP.queue.length) { finishFP(); return; }
+    renderFP(); speak(FP.queue[FP.pos].q.ar);
+  }
+  function finishFP() {
+    var c = FP.c, todayBefore = !!state.streak.days[dayKey()];
+    state.streak.days[dayKey()] = (state.streak.days[dayKey()] || 0) + XP_FOCUS;
+    save(); sfx('done');
+    var days = streakDays(), sc = FP.score;
+    view.innerHTML = '<div class="sl-player sl-end">' +
+      '<div class="sl-body center">' +
+        '<div class="sl-big-flame' + (!todayBefore ? ' grow' : '') + '">' + flameIcon() + '<b>' + days + '</b></div>' +
+        '<h1 class="sl-title">Practice done!</h1>' +
+        '<p class="muted" style="margin:0">' + (!todayBefore ? (days === 1 ? 'Your streak has started.' : days + '-day streak!') : 'Your streak is safe for today.') + '</p>' +
+        '<div class="sl-stats">' +
+          '<div><span class="muted small">XP earned</span><b>+' + XP_FOCUS + '</b></div>' +
+          '<div><span class="muted small">Knew it</span><b>' + sc.knew + '</b></div>' +
+          '<div><span class="muted small">To work on</span><b>' + (sc.almost + sc.not) + '</b></div>' +
+        '</div>' +
+        '<p class="small muted" style="margin:4px 0 0">' + focKnown(c) + ' of ' + c.cards.length + ' answers known. Each question comes back just before you’d forget it.</p>' +
+      '</div>' +
+      '<div class="sl-foot">' +
+        '<a class="btn primary big sl-main" href="#/focus?id=' + c.id + '">Back to the questions</a>' +
+        '<a class="btn big sl-main" href="#/focus?id=' + c.id + '&mode=practice" id="fp-again">Practise again</a>' +
+      '</div></div>';
+    $('#fp-again').addEventListener('click', function (e) { e.preventDefault(); startFocusPractice(c); });
+  }
+
   function lessonTabs(tab) {
     return '<div class="seg" role="tablist">' +
       '<a role="tab" href="#/lessons?tab=dialogues" aria-selected="' + (tab === 'dialogues') + '">Dialogues</a>' +
       '<a role="tab" href="#/lessons?tab=streak" aria-selected="' + (tab === 'streak') + '">' + flameIcon() + ' Streak</a>' +
       '<a role="tab" href="#/lessons?tab=stories" aria-selected="' + (tab === 'stories') + '">Stories</a>' +
-      '<a role="tab" href="#/lessons?tab=grammar" aria-selected="' + (tab === 'grammar') + '">Grammar</a></div>';
+      '<a role="tab" href="#/lessons?tab=grammar" aria-selected="' + (tab === 'grammar') + '">Grammar</a>' +
+      '<a role="tab" href="#/lessons?tab=focus" aria-selected="' + (tab === 'focus') + '">Focus</a></div>';
   }
   function viewLessons(params) {
     var tab = params && params.tab || state.settings.lessonTab || 'streak';
-    if (['dialogues', 'streak', 'stories', 'grammar'].indexOf(tab) === -1) tab = 'streak';
+    if (['dialogues', 'streak', 'stories', 'grammar', 'focus'].indexOf(tab) === -1) tab = 'streak';
     if (state.settings.lessonTab !== tab) { state.settings.lessonTab = tab; save(); }
     if (tab === 'streak') { viewStreakPath(); return; }
     if (tab === 'stories') { viewStories(); return; }
     if (tab === 'grammar') { viewGrammarList(); return; }
+    if (tab === 'focus') { viewFocusList(); return; }
     var done = LESSONS.filter(function (l) { return state.lessons.done[l.id]; }).length;
     var nx = nextLesson();
     view.innerHTML = '<div class="stack" style="gap:28px">' + lessonTabs('dialogues') +
@@ -2396,12 +2593,14 @@
   function wordSource(w) {
     if (isAvailable(w)) return null;
     if (w.lesson) { var l = LESSONS.find(function (x) { return x.id === w.lesson; }); return l ? { txt: 'Dialogue lesson ' + l.n + ': ' + l.title, href: '#/lesson?id=' + l.id, how: 'open' } : null; }
-    var id = w.streak || w.story;
+    var id = w.streak || w.story || w.focus;
     if (!id) { var c = streakCover(); id = Object.keys(c).find(function (k) { return c[k].indexOf(w) > -1; }); }
     var sl = (window.STREAK || []).find(function (x) { return x.id === id; });
     if (sl) return { txt: 'Streak lesson ' + sl.n + ': ' + sl.lesson_title, href: '#/streak?id=' + sl.id, how: 'finish' };
     var st = (window.STORIES || []).find(function (x) { return x.id === id; });
     if (st) return { txt: 'Story: ' + st.title, href: '#/story?id=' + st.id, how: 'finish' };
+    var fc = FOC_BY_ID[id];
+    if (fc) return { txt: 'Focus circle ' + fc.n + ': ' + fc.title, href: '#/focus?id=' + fc.id, how: 'open' };
     return null;
   }
 
@@ -2545,15 +2744,15 @@
   function onRoute() {
     var hash = location.hash.replace(/^#\/?/, '');
     var name = hash.split('?')[0] || 'dashboard';
-    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'story', 'grammar', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
+    if (['dashboard', 'study', 'words', 'word', 'lessons', 'lesson', 'streak', 'story', 'grammar', 'focus', 'misbaha', 'settings'].indexOf(name) === -1) name = 'dashboard';
     if (route === 'lvstudy' && name !== 'lvstudy') stopRecording();
     route = name;
-    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' || name === 'story' || name === 'grammar' ? 'lessons' : name;
+    var navName = name === 'word' ? 'words' : name === 'lesson' || name === 'streak' || name === 'story' || name === 'grammar' || name === 'focus' ? 'lessons' : name;
     $all('[data-nav]').forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-nav') === navName); });
     var pt = PAGE_TITLES[navName];
     $('#page-title').innerHTML = pt ? '<span>' + pt[0] + '</span><span class="ar" lang="ar" data-ar="' + pt[1] + '">' + ar(pt[1]) + '</span>' : '';
     document.body.classList.toggle('on-misbaha', name === 'misbaha');
-    document.body.classList.toggle('in-player', name === 'streak' || name === 'story' || name === 'grammar');
+    document.body.classList.toggle('in-player', name === 'streak' || name === 'story' || name === 'grammar' || (name === 'focus' && currentParams().mode === 'practice'));
     if (name === 'study') viewStudy(currentParams());
     else if (name === 'words') viewWords(currentParams());
     else if (name === 'word') viewWord(currentParams());
@@ -2561,6 +2760,7 @@
     else if (name === 'streak') viewStreakLesson(currentParams());
     else if (name === 'story') viewStory(currentParams());
     else if (name === 'grammar') viewGrammarLesson(currentParams());
+    else if (name === 'focus') viewFocus(currentParams());
     else if (name === 'misbaha') viewMisbaha();
     else if (name === 'settings') viewSettings();
     else if (name === 'lesson') viewLesson(currentParams());
