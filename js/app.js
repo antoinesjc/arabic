@@ -1740,6 +1740,12 @@
         else if (best.length >= 5 && editDist(best.replace(/ /g, ''), gs) === 1) { ok = true; U.note = 'Almost! Watch the spelling. It’s written:'; }
         if (U.note) U.noteAns = ex.accepted_answers.find(function (a) { return normAr(a) === best; }) || ex.accepted_answers[0];
       }
+      // right answer, plus words that weren't asked for: say so, instead of a bare “Not quite”
+      if (!ok) {
+        var gw = normAr(given).split(' ');
+        if (ex.accepted_answers.some(function (a) { var aw = normAr(a).split(' '); return gw.length > aw.length && aw.every(function (w) { return gw.indexOf(w) > -1; }); }))
+          U.why = 'You have the right word, but you wrote more than was asked. Only “' + ex.prompt + '” is needed here.';
+      }
     }
     U.checked = true;
     // mark the options
@@ -1761,6 +1767,7 @@
         (!ok ? '<div class="sl-fb-ans"><span class="small">Correct answer:</span> ' + (isArabic(arAns || '') ? '<span class="ar" lang="ar">' + arS(arAns, !!(U.tags && U.tags[ci])) + '</span>' : esc(ex.options ? ex.options[ex.correct_index] : '')) +
           (U.tags && U.tags[ci] && U.tags[U.sel] ? '<div class="vtag-cmp small">You chose ' + U.tags[U.sel] + ', the answer is ' + U.tags[ci] + '</div>' : '') + '</div>' : '') +
         (ok && U.note ? '<div class="sl-fb-note">' + esc(U.note) + ' <span class="ar" lang="ar">' + ar(U.noteAns) + '</span></div>' : '') +
+        (!ok && U.why ? '<div class="sl-fb-note">' + esc(U.why) + '</div>' : '') +
         '<div class="sl-fb-exp">' + arMixed(ex.explanation) + '</div>' +
       '</div>' +
       '<button class="btn big sl-main sl-next" id="sl-next">Continue</button>';
