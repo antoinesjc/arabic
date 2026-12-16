@@ -256,6 +256,52 @@
     }).join('');
   }
 
+
+  // ── Look-alike options ──
+  // Some choices differ only by a vowel (حَالُكَ / حَالُكِ). Text-to-speech drops a final vowel, so they also sound the
+  // same. For those, show every vowel and a tag with just the part that differs, in large print + transliteration.
+  var TR_C = { 'ب': 'b', 'ت': 't', 'ث': 'th', 'ج': 'j', 'ح': 'ḥ', 'خ': 'kh', 'د': 'd', 'ذ': 'dh', 'ر': 'r', 'ز': 'z', 'س': 's', 'ش': 'sh',
+    'ص': 'ṣ', 'ض': 'ḍ', 'ط': 'ṭ', 'ظ': 'ẓ', 'ع': 'ʿ', 'غ': 'gh', 'ف': 'f', 'ق': 'q', 'ك': 'k', 'ل': 'l', 'م': 'm', 'ن': 'n', 'ه': 'h',
+    'و': 'w', 'ي': 'y', 'ة': 't', 'ء': 'ʾ', 'أ': 'ʾ', 'إ': 'ʾ', 'ؤ': 'ʾ', 'ئ': 'ʾ', 'ا': 'ā', 'ى': 'ā', 'آ': 'ʾā' };
+  var TR_V = { 'َ': 'a', 'ِ': 'i', 'ُ': 'u', 'ً': 'an', 'ٍ': 'in', 'ٌ': 'un', 'ْ': '' };
+  function clusters(t) { // [{c: letter, m: its marks}]
+    var out = [];
+    String(t).split('').forEach(function (ch) {
+      if (MARK.test(ch) && out.length) out[out.length - 1].m += ch; else out.push({ c: ch, m: '' });
+      MARK.lastIndex = 0;
+    });
+    return out;
+  }
+  function twinTags(options) {
+    var tags = {};
+    options.forEach(function (o, i) {
+      if (!isArabic(o)) return;
+      var twins = options.filter(function (x, j) { return j !== i && strip(x) === strip(o) && x !== o; });
+      if (!twins.length) return;
+      var a = clusters(o), lo = 1e9, hi = -1;
+      twins.forEach(function (t) { var b = clusters(t); a.forEach(function (x, k) { if (b[k] && b[k].m !== x.m) { lo = Math.min(lo, k); hi = Math.max(hi, k); } }); });
+      if (hi < 0) return;
+      // give every twin the same span, so the tags line up
+      tags[i] = { lo: lo, hi: hi };
+    });
+    // widen to the union of all spans
+    var keys = Object.keys(tags); if (!keys.length) return null;
+    var LO = Math.min.apply(null, keys.map(function (k) { return tags[k].lo; })), HI = Math.max.apply(null, keys.map(function (k) { return tags[k].hi; }));
+    var out = {};
+    keys.forEach(function (i) {
+      var a = clusters(options[i]), part = a.slice(LO, HI + 1), prev = a[LO - 1];
+      var joins = prev && prev.c !== ' ' && 'اأإآدذرزوؤةء؟ '.indexOf(prev.c) === -1;
+      var tr = part.map(function (x) {
+        var c = TR_C[x.c] != null ? TR_C[x.c] : x.c === ' ' ? ' ' : '';
+        if (x.m.indexOf('ّ') > -1) c += c;
+        var v = ''; x.m.split('').forEach(function (m) { if (TR_V[m] != null) v += TR_V[m]; });
+        return c + v;
+      }).join('');
+      out[i] = '<span class="vtag"><span class="ar" lang="ar">' + ar((joins ? 'ـ' : '') + part.map(function (x) { return x.c + x.m; }).join('')) + '</span><span class="vtag-tr">-' + esc(tr) + '</span></span>';
+    });
+    return out;
+  }
+
   // ── Fading diacritics ──
   // Once a word reaches the level chosen in Settings (default: “learned”, 3+ days), it is shown without
   // vowel marks: on its tile, on flashcards, and wherever it appears in a sentence. Tap a faded word or
@@ -1577,11 +1623,12 @@
       SP.ui.order = order;
       body += '<div class="sl-prompt">' + arMixed(ex.prompt) + '</div>';
       if (ex.arabic_context) body += '<div class="sl-context">' + speakBtn(ex.arabic_context) + '<span class="ar" lang="ar">' + arS(ex.arabic_context) + '</span></div>';
+      var tags = SP.ui.tags = twinTags(ex.options) || {};
       body += '<div class="sl-options">' + order.map(function (oi, k) {
         var o = ex.options[oi];
-        return '<button class="sl-opt' + (isArabic(o) ? ' is-ar' : '') + '" data-opt="' + oi + '"><span class="sl-key">' + (k + 1) + '</span>' +
-          (isArabic(o) ? '<span class="ar" lang="ar">' + arS(o) + '</span>' : '<span>' + esc(o) + '</span>') + '</button>';
-      }).join('') + '</div>';
+        return '<button class="sl-opt' + (isArabic(o) ? ' is-ar' : '') + '" data-opt="' + oi + '"><span class="sl-key">' + (k + 1) + '</span>' + (tags[oi] || '') +
+          (isArabic(o) ? '<span class="ar" lang="ar">' + arS(o, !!tags[oi]) + '</span>' : '<span>' + esc(o) + '</span>') + '</button>';
+      }).join('') + '</div>' + (Object.keys(tags).length ? '<div class="vtag-hint muted small">Some answers only differ by a vowel, which you can’t hear at the end of a word. Look at the vowel marks.</div>' : '');
     } else if (ex.type === 'word_bank') {
       SP.ui.tiles = shuffle(ex.word_bank.map(function (w, i) { return { w: w, i: i }; }));
       body += '<div class="sl-prompt big">' + esc(ex.prompt) + '</div>' +
@@ -1589,12 +1636,13 @@
         '<div class="sl-bank" id="sl-bank" dir="rtl"></div>';
     } else if (ex.type === 'fill_blank') {
       SP.ui.order = shuffle(ex.options.map(function (_, i) { return i; }));
+      var ftags = SP.ui.tags = twinTags(ex.options) || {};
       var parts = ex.prompt.split('___');
       body += '<div class="sl-context fill">' + speakBtn(ex.prompt.replace('___', ex.answer), true) + '<span class="ar" lang="ar">' + ar(parts[0]) + '<span class="sl-slot" id="sl-slot">&nbsp;</span>' + ar(parts[1] || '') + '</span></div>' +
         (ex.prompt_en ? '<div class="sl-gloss muted">' + esc(ex.prompt_en) + '</div>' : '') +
         '<div class="sl-bank" dir="rtl">' + SP.ui.order.map(function (oi) {
-          return '<button class="sl-tile" data-opt="' + oi + '"><span class="ar" lang="ar">' + ar(ex.options[oi]) + '</span></button>';
-        }).join('') + '</div>';
+          return '<button class="sl-tile' + (ftags[oi] ? ' has-vtag' : '') + '" data-opt="' + oi + '"><span class="ar" lang="ar">' + ar(ex.options[oi]) + '</span>' + (ftags[oi] || '') + '</button>';
+        }).join('') + '</div>' + (Object.keys(ftags).length ? '<div class="vtag-hint muted small">Some words only differ by a vowel. Look at the vowel marks.</div>' : '');
     } else {
       body += '<div class="sl-prompt big">' + esc(ex.prompt) + '</div>' +
         '<textarea class="sl-input" id="sl-input" dir="rtl" lang="ar" rows="2" placeholder="اُكْتُبْ هُنَا… (write in Arabic)" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>' +
@@ -1638,7 +1686,7 @@
           if (U.checked) return;
           U.sel = +b.getAttribute('data-opt');
           $all('.sl-opt').forEach(function (x) { x.classList.toggle('sel', x === b); });
-          var o = ex.options[U.sel]; if (isArabic(o)) speak(o);
+          var o = ex.options[U.sel]; if (isArabic(o) && !(U.tags || {})[U.sel]) speak(o); // look-alikes sound the same: don't mislead
           slReady(true);
         });
       });
@@ -1704,12 +1752,14 @@
     if (ok) { SP.right++; } else if (!SP.missed[ex.id]) { SP.missed[ex.id] = true; }
     if (!ok) SP.queue.push(SP.queue[SP.pos]); // missed exercises come back at the end
     var arAns = exAnswerAr(ex);
+    var ci = ex.type === 'fill_blank' ? ex.options.indexOf(ex.answer) : ex.correct_index;
     sfxThenSpeak(ok ? 'right' : 'wrong', arAns);
     var foot = $('#sl-foot');
     foot.className = 'sl-foot sheet ' + (ok ? 'ok' : 'no');
     foot.innerHTML = '<div class="sl-fb">' +
         '<div class="sl-fb-head">' + (ok ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' + pickPraise() : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Not quite') + '</div>' +
-        (!ok ? '<div class="sl-fb-ans"><span class="small">Correct answer:</span> ' + (isArabic(arAns || '') ? '<span class="ar" lang="ar">' + arS(arAns) + '</span>' : esc(ex.options ? ex.options[ex.correct_index] : '')) + '</div>' : '') +
+        (!ok ? '<div class="sl-fb-ans"><span class="small">Correct answer:</span> ' + (isArabic(arAns || '') ? '<span class="ar" lang="ar">' + arS(arAns, !!(U.tags && U.tags[ci])) + '</span>' : esc(ex.options ? ex.options[ex.correct_index] : '')) +
+          (U.tags && U.tags[ci] && U.tags[U.sel] ? '<div class="vtag-cmp small">You chose ' + U.tags[U.sel] + ', the answer is ' + U.tags[ci] + '</div>' : '') + '</div>' : '') +
         (ok && U.note ? '<div class="sl-fb-note">' + esc(U.note) + ' <span class="ar" lang="ar">' + ar(U.noteAns) + '</span></div>' : '') +
         '<div class="sl-fb-exp">' + arMixed(ex.explanation) + '</div>' +
       '</div>' +
