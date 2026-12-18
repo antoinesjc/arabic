@@ -12,7 +12,7 @@
   'use strict';
 
   var N = [
-    { id: 'n-0', v: 0, ar: 'صِفْر', tr: 'ṣifr', en: 'zero', pos: 'number', forms: [['digit', '٠', '0']], root: 'ص ف ر',
+    { id: 'n-0', same: 'sifr', v: 0, ar: 'صِفْر', tr: 'ṣifr', en: 'zero', pos: 'number', forms: [['digit', '٠', '0']], root: 'ص ف ر',
       note: 'Gave English “cipher” and “zero”, through Latin and Italian.',
       s: { ar: 'رَقْمِي يَبْدَأُ بِصِفْرٍ.', tr: 'raqmī yabdaʾu bi-ṣifrin.', en: 'My number starts with zero.' },
       p: [['رَقْمِي', 'raqmī', 'my number', 'رَقْم + ـِي = my'],
@@ -222,7 +222,7 @@
   var W = window.WORDS;
   N.forEach(function (n) {
     W.push({ id: n.id, theme: 'numbers', ar: n.ar, tr: n.tr, en: n.en, pos: n.pos, forms: n.forms, root: n.root,
-      note: n.note, s: n.s, p: n.p, always: true, v: n.v });
+      note: n.note, s: n.s, p: n.p, always: true, v: n.v, same: n.same });
   });
   W.forEach(function (w) { if (LESSON_V[w.id] != null) { w.always = true; w.v = LESSON_V[w.id]; } });
 

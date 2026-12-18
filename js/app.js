@@ -307,7 +307,7 @@
   // vowel marks: on its tile, on flashcards, and wherever it appears in a sentence. Tap a faded word or
   // sentence to see the vowels again.
   function fadeLevel() { var f = state.settings.fade; return f == null ? 3 : f; }
-  function isFaded(w) { var f = fadeLevel(); return !!f && !!w && wordLevel(w) >= f; }
+  function isFaded(w) { var f = fadeLevel(); return !!f && !!w && cardLevel(w) >= f; }
   var fadeCache = { key: null, set: null };
   function fadedForms() {
     var key = state.savedAt + ':' + fadeLevel() + ':' + state.settings.direction;
@@ -546,15 +546,51 @@
   // Numbers (w.always) are part of the vocabulary from the start, even the ones a lesson also teaches.
   // Words a finished streak lesson teaches (its own new words + existing ones matching its vocabulary list).
   var streakCoverMap = null;
-  function streakCover() {
-    if (streakCoverMap) return streakCoverMap;
-    var norm = function (t) { return strip(String(t)).replace(/[أإآٱ]/g, 'ا').replace(/[؟?]/g, '').trim(); };
-    var byForm = {};
+  var coverNorm = function (t) { return strip(String(t)).replace(/[أإآٱ]/g, 'ا').replace(/[؟?،.!:…«»"]/g, '').trim(); };
+  var byFormMap = null;
+  function formIndex() { // every written form of every word → the words
+    if (byFormMap) return byFormMap;
+    byFormMap = {};
     WORDS.forEach(function (w) {
       [w.ar].concat(w.ar.split(' / '), (w.forms || []).map(function (f) { return f[1]; })).forEach(function (f) {
-        if (/[\u0600-\u06FF]/.test(f)) { var k = norm(f); (byForm[k] = byForm[k] || []).indexOf(w) === -1 && byForm[k].push(w); }
+        if (/[\u0600-\u06FF]/.test(f)) { var k = coverNorm(f); (byFormMap[k] = byFormMap[k] || []).indexOf(w) === -1 && byFormMap[k].push(w); }
       });
     });
+    return byFormMap;
+  }
+  // Words a dialogue lesson uses: its own new words + any database word in its lines (as written, or without al-/wa-).
+  var dlgCoverMap = null;
+  function dialogueCover() {
+    if (dlgCoverMap) return dlgCoverMap;
+    var idx = formIndex(); dlgCoverMap = {};
+    (window.LESSONS || []).forEach(function (l) {
+      var list = (l.words || []).map(function (x) { return BY_ID[x.id]; }).filter(Boolean);
+      var add = function (t) {
+        var k = coverNorm(t); if (!k) return;
+        [k, k.replace(/^و/, ''), k.replace(/^ال/, ''), k.replace(/^وال/, '')].forEach(function (c) { (idx[c] || []).forEach(function (w) { if (list.indexOf(w) === -1) list.push(w); }); });
+      };
+      (l.lines || []).forEach(function (ln) {
+        (ln.p || []).forEach(function (r) { add(r[0]); });
+        String(ln.ar).split(/[\s،]+/).forEach(add);
+      });
+      dlgCoverMap[l.id] = list;
+    });
+    return dlgCoverMap;
+  }
+  // Words you've met in lessons you opened or finished (shown as “Seen” even before their flashcard starts).
+  var metCache = { key: '', set: {} };
+  function metWords() {
+    var key = Object.keys(state.lessons.opened).join() + '|' + Object.keys(state.streak.done).join() + '|' + Object.keys(state.stories.done).join() + '|' + Object.keys(state.focus.opened).join();
+    if (metCache.key === key) return metCache.set;
+    var set = {}, dc = dialogueCover(), sc = streakCover();
+    Object.keys(state.lessons.opened).forEach(function (id) { (dc[id] || []).forEach(function (w) { set[w.id] = 1; }); });
+    Object.keys(state.streak.done).concat(Object.keys(state.stories.done), Object.keys(state.focus.opened)).forEach(function (id) { (sc[id] || []).forEach(function (w) { set[w.id] = 1; }); });
+    metCache = { key: key, set: set };
+    return set;
+  }
+  function streakCover() {
+    if (streakCoverMap) return streakCoverMap;
+    var norm = coverNorm, byForm = formIndex();
     streakCoverMap = {};
     (window.STREAK || []).concat(window.STORIES || [], window.FOCUS || []).forEach(function (l) {
       var list = WORDS.filter(function (w) { return w.streak === l.id || w.story === l.id || w.focus === l.id; });
@@ -576,11 +612,16 @@
     return streakUnlocked(w);
   }
   function availWords() { return WORDS.filter(isAvailable); }
+  // The same word filed in two categories (صِفْر: Numbers + Cognates) shares one flashcard: `same` points to it.
+  function cw(w) { return (w && w.same && BY_ID[w.same]) || w; }
   // New-word order: words from opened lessons first (lesson by lesson), then the rest of the deck.
   function newOrder() {
     var first = [];
     (window.LESSONS || []).forEach(function (l) {
       if (state.lessons.opened[l.id]) l.words.forEach(function (x) { if (BY_ID[x.id]) first.push(BY_ID[x.id]); });
+    });
+    (window.LESSONS || []).forEach(function (l) {          // then the other words those dialogues use (numbers, etc.)
+      if (state.lessons.opened[l.id]) dialogueCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1 && isAvailable(w)) first.push(w); });
     });
     (window.STREAK || []).forEach(function (l) {          // then the words of finished streak lessons
       if (state.streak.done[l.id]) streakCover()[l.id].forEach(function (w) { if (first.indexOf(w) === -1) first.push(w); });
@@ -593,18 +634,18 @@
     });
     var seen = {};
     first.forEach(function (w) { seen[w.id] = 1; });
-    return first.concat(NEW_ORDER.filter(function (w) { return ((!w.lesson && !w.streak && !w.story && !w.focus) || w.always) && !seen[w.id]; }));
+    return first.filter(function (w) { return !w.same; }).concat(NEW_ORDER.filter(function (w) { return !w.same && ((!w.lesson && !w.streak && !w.story && !w.focus) || w.always) && !seen[w.id]; }));
   }
 
   function wordStatus(w) {
-    var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
+    var a = state.cards[cw(w).id + ':ar'], e = state.cards[cw(w).id + ':en'];
     if (!a && !e) return 'new';
     var dir = state.settings.direction;
     var need = dir === 'ar' ? [a] : dir === 'en' ? [e] : [a, e];
     var learned = need.every(function (c) { return c && c.interval >= LEARNED_DAYS; });
     return learned ? 'learned' : 'learning';
   }
-  function isStarted(w) { return !!(state.cards[w.id + ':ar'] || state.cards[w.id + ':en']); }
+  function isStarted(w) { return !!(state.cards[cw(w).id + ':ar'] || state.cards[cw(w).id + ':en']); }
 
   function introducedToday() { return state.introduced[dayKey()] || 0; }
 
@@ -2626,7 +2667,11 @@
   // Based on the weaker side of the card (Arabic → English and English → Arabic), following the card-direction setting.
   var LEVEL_NAMES = ['New', 'Seen', 'Learning', 'Learned', 'Solid', 'Mastered'];
   function wordLevel(w) {
-    var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
+    var lv = cardLevel(w);
+    return lv === 0 && metWords()[w.id] ? 1 : lv;
+  }
+  function cardLevel(w) { // from the flashcards alone
+    var a = state.cards[cw(w).id + ':ar'], e = state.cards[cw(w).id + ':en'];
     if (!a && !e) return 0;
     var dir = state.settings.direction;
     var need = dir === 'ar' ? [a] : dir === 'en' ? [e] : [a, e];
@@ -2726,9 +2771,9 @@
     var ws = themeWords(w.theme), i = ws.indexOf(w);
     var prev = ws[i - 1], next = ws[i + 1];
     var lv = wordLevel(w);
-    var a = state.cards[w.id + ':ar'], e = state.cards[w.id + ':en'];
+    var a = state.cards[cw(w).id + ':ar'], e = state.cards[cw(w).id + ':en'];
     var dues = [a, e].filter(Boolean).map(function (c) { return c.due; });
-    var dueTxt = '';
+    var dueTxt = cardLevel(w) === 0 && lv === 1 ? ' in a lesson · not in your flashcards yet' : '';
     if (dues.length) {
       var d = Math.round((startOfDay(Math.min.apply(null, dues)) - startOfDay()) / DAY);
       dueTxt = d <= 0 ? ' · review due today' : d === 1 ? ' · next review tomorrow' : ' · next review in ' + d + ' days';
